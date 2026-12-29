@@ -1,103 +1,1007 @@
-const $ = s => document.querySelector(s), view = $("#view");
-const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const cart = () => JSON.parse(localStorage.getItem("cart") || "{}");
-const save = c => localStorage.setItem("cart", JSON.stringify(c));
-const cats = ["Skincare", "Makeup", "Haircare", "Body Care"];
-const options = (list, sel) => list.map(x => `<option ${x === sel ? "selected" : ""}>${x}</option>`).join("");
-const form = f => Object.fromEntries(new FormData(f));
+/* Glowora front end — hash router, no build step. */
 
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const view = $("#view");
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = n => "INR " + Number(n || 0).toLocaleString("en-IN");
+const CATS = ["Skincare", "Makeup", "Haircare", "Body Care"];
+const STATUSES = ["Placed", "Confirmed", "Processing", "Shipped", "Delivered"];
+
+/* ---------- state ---------- */
+const store = {
+  get token() { return localStorage.getItem("token") || ""; },
+  set token(v) { v ? localStorage.setItem("token", v) : localStorage.removeItem("token"); },
+  get isAdmin() { return localStorage.getItem("is_admin") === "1"; },
+  set isAdmin(v) { localStorage.setItem("is_admin", v ? "1" : "0"); },
+  get name() { return localStorage.getItem("name") || ""; },
+  set name(v) { localStorage.setItem("name", v || ""); },
+  get cart() { try { return JSON.parse(localStorage.getItem("cart")) || {}; } catch { return {}; } },
+  set cart(c) { localStorage.setItem("cart", JSON.stringify(c)); },
+  clear() { ["token", "is_admin", "name"].forEach(k => localStorage.removeItem(k)); },
+};
+const loggedIn = () => !!store.token;
+let wishIds = new Set();
+
+/* ---------- api ---------- */
 async function api(path, method = "GET", body) {
-  const r = await fetch("/api" + path, { method, body: body && JSON.stringify(body),
-    headers: { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("token") } });
-  const data = await r.json();
-  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check the details you entered");
+  const headers = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (store.token) headers.Authorization = "Bearer " + store.token;
+  const r = await fetch("/api" + path, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (r.status === 401) { store.clear(); throw new Error("Please log in to continue"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(detail(data));
   return data;
 }
-function add(id, n = 1) {
-  const c = cart(); c[id] = Math.min(20, (c[id] || 0) + n);
-  if (c[id] <= 0) delete c[id];
-  save(c);
-}
-const card = p => `<div class="card"><div class="img"></div>
-  <h3><a href="#/product/${p.id}">${esc(p.name)}</a></h3>
-  <p>INR ${p.price} / ${p.stock ? "In stock" : "Out of stock"}</p>
-  <button ${p.stock ? "" : "disabled"} onclick="add(${p.id});this.textContent='Added'">Add to Cart</button></div>`;
-const grid = list => `<div class="grid">${list.map(card).join("") || "No products found"}</div>`;
-
-const pages = {
-  async "" () {
-    view.innerHTML = `<div class="hero"><h1>Everyday care, made simple</h1><a href="#/shop">Shop Now</a></div>
-      <h2>Shop by Category</h2><p>${cats.map(c => `<a href="#/shop/${encodeURIComponent(c)}">${c}</a>`).join(" | ")}</p>
-      <h2>Featured Products</h2>${grid((await api("/products")).slice(0, 4))}`;
-  },
-  async shop(cat) {
-    view.innerHTML = `<h1>All Products</h1><input id="q" placeholder="Search">
-      <select id="category"><option value="">All categories</option>${options(cats, decodeURIComponent(cat || ""))}</select>
-      <select id="sort"><option value="">Recommended</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select><div id="list"></div>`;
-    const load = async () => $("#list").innerHTML = grid(await api("/products?" +
-      new URLSearchParams({ q: $("#q").value, category: $("#category").value, sort: $("#sort").value })));
-    $("#q").oninput = $("#category").onchange = $("#sort").onchange = load;
-    await load();
-  },
-  async product(id) {
-    const all = await api("/products"), p = all.find(x => x.id == id);
-    view.innerHTML = `<div class="img"></div><h1>${esc(p.name)}</h1><h2>INR ${p.price}</h2><p>${esc(p.description)}</p>
-      <input id="qty" type="number" value="1" min="1" max="20"> <button onclick="add(${p.id}, +$('#qty').value)">Add to Cart</button>
-      <h2>Related Products</h2>${grid(all.filter(x => x.category === p.category && x.id != id).slice(0, 4))}`;
-  },
-  async cart() {
-    const c = cart(), items = (await api("/products")).filter(p => c[p.id]);
-    const total = items.reduce((s, p) => s + p.price * c[p.id], 0);
-    view.innerHTML = `<h1>Cart and Checkout</h1>${items.map(p => `<p>${esc(p.name)} INR ${p.price}
-      <button onclick="add(${p.id},-1);route()">-</button> ${c[p.id]} <button onclick="add(${p.id},1);route()">+</button></p>`).join("")}
-      <h2>Total: INR ${total}</h2><form id="f"><input name="phone" placeholder="Phone" required>
-      <textarea name="address" placeholder="Delivery address" required></textarea><button>Place Order</button></form>`;
-    submit(async d => {
-      await api("/orders", "POST", { ...d, items: Object.entries(cart()).map(([id, qty]) => ({ product_id: +id, qty })) });
-      save({}); location.hash = "#/orders";
-    });
-  },
-  async orders() {
-    const list = await api("/orders");
-    view.innerHTML = `<h1>My Orders</h1>` + (list.map(o => `<div class="card"><b>#GLW-${o.id}</b> · INR ${o.total}
-      <p>${o.items.map(i => `${esc(i.name)} × ${i.qty}`).join(", ")}</p>Status: ${o.status}</div>`).join("") || "No orders yet");
-  },
-  async login() {
-    view.innerHTML = `<h1>Login or register</h1><form id="f"><input name="name" placeholder="Name (only to register)">
-      <input name="email" type="email" placeholder="Email" required><input name="password" type="password" minlength="8" placeholder="Password" required>
-      <button value="login">Login</button><button value="register">Register</button></form>`;
-    submit(async (d, action) => {
-      localStorage.setItem("token", (await api("/" + action, "POST", d)).token);
-      location.hash = "#/";
-    });
-  },
-  async admin() {
-    const d = await api("/admin/dashboard"), list = await api("/products");
-    view.innerHTML = `<h1>Dashboard</h1><p>Orders: <b>${d.count}</b> | Sales: <b>INR ${d.sales}</b> | Low stock: <b>${d.low}</b></p>
-      <h2>Recent Orders</h2>${d.orders.map(o => `<p>#GLW-${o.id} INR ${o.total}
-      <select onchange="api('/admin/orders/${o.id}','PATCH',{status:this.value}).catch(e=>alert(e.message))">${options(["Placed","Confirmed","Processing","Shipped","Delivered"], o.status)}</select></p>`).join("")}
-      <h2>Products</h2><div class="scroll"><table>${list.map(p => `<tr><td>${esc(p.name)}</td><td>${p.category}</td><td>INR ${p.price}</td><td>${p.stock}</td><td><button data-id="${p.id}">Edit</button></td></tr>`).join("")}</table></div>
-      <h2>Add / Edit Product</h2><form id="f"><input name="name" placeholder="Product name" required><select name="category">${options(cats)}</select>
-      <textarea name="description" placeholder="Description"></textarea><input name="price" type="number" min="1" placeholder="Price" required>
-      <input name="stock" type="number" min="0" placeholder="Stock quantity" required><button>Save Product</button></form>`;
-    let editing;
-    view.querySelectorAll("[data-id]").forEach(b => b.onclick = () => {
-      const p = list.find(x => x.id == b.dataset.id); editing = p.id;
-      for (const k of ["name", "category", "description", "price", "stock"]) $("#f").elements[k].value = p[k];
-    });
-    submit(async v => { await api("/products" + (editing ? "/" + editing : ""), editing ? "PUT" : "POST", v); route(); });
+function detail(d) {
+  if (typeof d.detail === "string") return d.detail;
+  if (Array.isArray(d.detail)) {
+    const f = d.detail[0];
+    const where = f?.loc?.slice(1).join(" ") || "input";
+    return `${where}: ${f?.msg || "is not valid"}`;
   }
+  return "Something went wrong. Please check the details you entered.";
+}
+async function upload(file) {
+  const fd = new FormData();
+  fd.append("file", file);
+  const r = await fetch("/api/upload", {
+    method: "POST", headers: { Authorization: "Bearer " + store.token }, body: fd,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(detail(data));
+  return data.image;
+}
+
+/* ---------- ui helpers ---------- */
+let toastTimer;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 2600);
+}
+const stockClass = s => s === 0 ? "stock-out" : s < 10 ? "stock-low" : "stock-in";
+const stockText = s => s === 0 ? "Out of stock" : s < 10 ? `Only ${s} left` : "In stock";
+const thumb = p => p.image
+  ? `<div class="thumb"><img src="${esc(p.image)}" alt="${esc(p.name)}" loading="lazy"></div>`
+  : `<div class="thumb muted small">PRODUCT IMAGE</div>`;
+
+function cartCount() { return Object.values(store.cart).reduce((a, b) => a + b, 0); }
+function refreshBadges() {
+  const c = cartCount(), cb = $("#cartCount");
+  cb.hidden = !c; cb.textContent = c;
+  const wb = $("#wishCount");
+  wb.hidden = !wishIds.size; wb.textContent = wishIds.size;
+  $("#adminLink").hidden = !store.isAdmin;
+}
+function addToCart(id, n = 1) {
+  const c = store.cart;
+  c[id] = Math.max(0, Math.min(20, (c[id] || 0) + n));
+  if (!c[id]) delete c[id];
+  store.cart = c;
+  refreshBadges();
+}
+function setQty(id, n) {
+  const c = store.cart;
+  n = Math.max(0, Math.min(20, n));
+  if (n) c[id] = n; else delete c[id];
+  store.cart = c;
+  refreshBadges();
+}
+async function loadWishIds() {
+  if (!loggedIn()) { wishIds = new Set(); refreshBadges(); return; }
+  try { wishIds = new Set((await api("/wishlist")).map(p => p.id)); }
+  catch { wishIds = new Set(); }
+  refreshBadges();
+}
+async function toggleWish(id, btn) {
+  if (!loggedIn()) { toast("Please log in to use your wishlist"); location.hash = "#/login"; return; }
+  const on = wishIds.has(id);
+  try {
+    await api("/wishlist/" + id, on ? "DELETE" : "POST");
+    on ? wishIds.delete(id) : wishIds.add(id);
+    btn?.setAttribute("aria-pressed", String(!on));
+    toast(on ? "Removed from wishlist" : "Added to wishlist");
+    refreshBadges();
+    if (currentRoute() === "wishlist") route();
+  } catch (e) { toast(e.message); }
+}
+
+/* ---------- reusable blocks ---------- */
+function productCard(p) {
+  const out = p.stock === 0;
+  return `<article class="product">
+    <a href="#/product/${p.id}" aria-label="${esc(p.name)}">${thumb(p)}</a>
+    <div class="body">
+      <h3><a href="#/product/${p.id}">${esc(p.name)}</a></h3>
+      <div class="price">${money(p.price)}</div>
+      <div class="small ${stockClass(p.stock)}">${stockText(p.stock)}</div>
+      <div class="acts">
+        <button class="btn-sm" data-add="${p.id}" ${out ? "disabled" : ""}>
+          ${out ? "Unavailable" : "Add to Cart"}</button>
+        <button class="heart btn-sm" data-wish="${p.id}" aria-pressed="${wishIds.has(p.id)}"
+          aria-label="Wishlist ${esc(p.name)}" title="Wishlist">&#9825;</button>
+      </div>
+    </div></article>`;
+}
+const productGrid = list => list.length
+  ? `<div class="grid">${list.map(productCard).join("")}</div>`
+  : `<p class="empty">No products matched. Try a different search or filter.</p>`;
+
+function accountSide(active) {
+  const items = [["#/account", "Profile"], ["#/orders", "My Orders"],
+                 ["#/wishlist", "Wishlist"], ["#/addresses", "Addresses"]];
+  return `<nav class="side" aria-label="Account">
+    <span class="side-title">My Account</span>
+    ${items.map(([h, t]) => `<a href="${h}" class="${active === t ? "active" : ""}">${t}</a>`).join("")}
+    <button class="btn-link" data-logout style="text-align:left">Log out</button></nav>`;
+}
+function adminSide(active) {
+  const items = [["#/admin", "Dashboard"], ["#/admin/products", "Products"],
+                 ["#/admin/orders", "Orders"], ["#/admin/customers", "Customers"],
+                 ["#/admin/offers", "Offers"], ["#/admin/reports", "Reports"]];
+  return `<nav class="side" aria-label="Admin">
+    <span class="side-title">Glowora Admin</span>
+    ${items.map(([h, t]) => `<a href="${h}" class="${active === t ? "active" : ""}">${t}</a>`).join("")}</nav>`;
+}
+const timeline = status => `<ul class="timeline">${STATUSES.map((s, i) =>
+  `<li class="${i <= STATUSES.indexOf(status) ? "done" : ""}">${s}</li>`).join("")}</ul>`;
+const fmtDate = s => s ? new Date(s).toLocaleDateString("en-IN",
+  { day: "numeric", month: "short", year: "numeric" }) : "";
+
+/* ---------- pages ---------- */
+const pages = {};
+
+pages[""] = async () => {
+  const { items } = await api("/products?limit=8");
+  const offers = await api("/offers").catch(() => []);
+  view.innerHTML = `
+    <section class="hero">
+      <p class="small" style="letter-spacing:.14em">FEATURED COLLECTION</p>
+      <h1>Everyday care, made simple</h1>
+      <p>Skincare, make-up and body care picked for daily use — honest formulas, fair prices.</p>
+      <p><a href="#/shop"><button>Shop Now</button></a></p>
+    </section>
+    ${offers.length ? `<p>${offers.map(o =>
+      `<span class="tag">${esc(o.code)} — ${o.percent}% off${o.min_total ? ` above ${money(o.min_total)}` : ""}</span>`).join("")}</p>` : ""}
+    <h2>Shop by Category</h2>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:28px">
+      ${CATS.map(c => `<a class="card center" href="#/shop/${encodeURIComponent(c)}">${c}</a>`).join("")}
+    </div>
+    <h2>Featured Products</h2>
+    ${productGrid(items.slice(0, 8))}`;
 };
-function submit(fn) {
-  $("#f").onsubmit = async e => {
-    e.preventDefault();
-    try { await fn(form(e.target), e.submitter?.value); } catch (err) { alert(err.message); }
+
+pages.categories = async () => {
+  const { items } = await api("/products?limit=100");
+  view.innerHTML = `<p class="crumb"><a href="#/">Home</a> / Categories</p><h1>Categories</h1>` +
+    CATS.map(c => {
+      const list = items.filter(p => p.category === c).slice(0, 4);
+      return `<section style="margin-bottom:30px">
+        <div class="shop-head"><h2>${c}</h2>
+          <a href="#/shop/${encodeURIComponent(c)}">View all ${c} &rarr;</a></div>
+        ${productGrid(list)}</section>`;
+    }).join("");
+};
+
+pages.offers = async () => {
+  const offers = await api("/offers");
+  view.innerHTML = `<p class="crumb"><a href="#/">Home</a> / Offers</p>
+    <h1>Offers</h1>
+    ${offers.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr))">
+      ${offers.map(o => `<div class="card">
+        <h3>${o.percent}% off</h3>
+        <p class="muted small">${esc(o.title || "Use this code at checkout")}</p>
+        <p><span class="tag">${esc(o.code)}</span></p>
+        <p class="small muted">${o.min_total ? `On orders above ${money(o.min_total)}` : "On any order"}</p>
+      </div>`).join("")}</div>`
+      : `<p class="empty">No offers running right now.</p>`}
+    <p class="note" style="margin-top:20px">Enter the code in your cart to apply the discount.
+      Delivery is free on orders above INR 999.</p>`;
+};
+
+pages.shop = async (cat) => {
+  const f = shopFilters;
+  if (cat !== undefined) f.category = decodeURIComponent(cat || "");
+  view.innerHTML = `
+    <p class="crumb"><a href="#/">Home</a> / Shop${f.category ? " / " + esc(f.category) : ""}</p>
+    <div class="shop">
+      <aside class="filters panel">
+        <h2>Filters</h2>
+        <details open><summary>Category</summary>
+          <label for="fCat" class="small">Choose a category</label>
+          <select id="fCat"><option value="">All categories</option>
+            ${CATS.map(c => `<option ${c === f.category ? "selected" : ""}>${c}</option>`).join("")}
+          </select></details>
+        <details open><summary>Price range</summary>
+          <div class="row">
+            <input id="fMin" type="number" min="0" placeholder="Min" value="${f.min_price || ""}" style="width:46%">
+            <input id="fMax" type="number" min="0" placeholder="Max" value="${f.max_price || ""}" style="width:46%">
+          </div></details>
+        <details open><summary>Product type</summary>
+          <label for="fSort" class="small">Sort order</label>
+          <select id="fSort">
+            <option value="">Recommended</option>
+            <option value="low" ${f.sort === "low" ? "selected" : ""}>Price: low to high</option>
+            <option value="high" ${f.sort === "high" ? "selected" : ""}>Price: high to low</option>
+            <option value="name" ${f.sort === "name" ? "selected" : ""}>Name A–Z</option>
+          </select></details>
+        <details open><summary>Availability</summary>
+          <select id="fAvail">
+            <option value="">All products</option>
+            <option value="in" ${f.availability === "in" ? "selected" : ""}>In stock</option>
+            <option value="out" ${f.availability === "out" ? "selected" : ""}>Out of stock</option>
+          </select></details>
+        <p style="margin-top:14px"><button class="btn-ghost btn-sm" id="fClear">Clear filters</button></p>
+      </aside>
+      <section>
+        <div class="shop-head">
+          <h1 style="margin:0">${f.category || "All Products"}</h1>
+          <input id="fQ" type="search" placeholder="Search products" value="${esc(f.q)}" style="max-width:260px">
+        </div>
+        <p class="muted small" id="count">Loading…</p>
+        <div id="list"></div>
+      </section>
+    </div>`;
+
+  const load = async () => {
+    const qs = new URLSearchParams({ limit: 100 });
+    for (const k of ["q", "category", "sort", "availability"]) if (f[k]) qs.set(k, f[k]);
+    for (const k of ["min_price", "max_price"]) if (f[k]) qs.set(k, f[k]);
+    try {
+      const { items, total } = await api("/products?" + qs);
+      $("#count").textContent = `Showing ${items.length} of ${total} product${total === 1 ? "" : "s"}`;
+      $("#list").innerHTML = productGrid(items);
+    } catch (e) { $("#list").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
+  const bind = (sel, key, ev = "change") =>
+    $(sel).addEventListener(ev, e => { f[key] = e.target.value; load(); });
+  bind("#fCat", "category"); bind("#fSort", "sort"); bind("#fAvail", "availability");
+  bind("#fMin", "min_price", "input"); bind("#fMax", "max_price", "input");
+  let t; $("#fQ").addEventListener("input", e => {
+    clearTimeout(t); f.q = e.target.value; t = setTimeout(load, 220);
+  });
+  $("#fClear").addEventListener("click", () => {
+    Object.assign(f, { q: "", category: "", sort: "", min_price: "", max_price: "", availability: "" });
+    pages.shop();
+  });
+  await load();
+};
+const shopFilters = { q: "", category: "", sort: "", min_price: "", max_price: "", availability: "" };
+
+pages.product = async (id) => {
+  const p = await api("/products/" + id);
+  const imgs = p.image ? [p.image, p.image, p.image, p.image] : [];
+  view.innerHTML = `
+    <p class="crumb"><a href="#/">Home</a> /
+      <a href="#/shop/${encodeURIComponent(p.category)}">${esc(p.category)}</a> / ${esc(p.name)}</p>
+    <div class="detail">
+      <div class="gallery">
+        <div class="main" id="mainImg">${p.image
+          ? `<img src="${esc(p.image)}" alt="${esc(p.name)}">`
+          : `<div class="center muted" style="padding:40%">MAIN PRODUCT IMAGE</div>`}</div>
+        ${imgs.length ? `<div class="strip">${imgs.map((src, i) =>
+          `<button data-img="${esc(src)}" aria-current="${i === 0}">
+            <img src="${esc(src)}" alt="View ${i + 1} of ${esc(p.name)}"></button>`).join("")}</div>` : ""}
+      </div>
+      <div>
+        <h1>${esc(p.name)}</h1>
+        <p class="muted small">&#9733;&#9733;&#9733;&#9733;&#9734; &nbsp;Rating placeholder / Customer reviews</p>
+        <p class="price" style="font-size:1.7rem">${money(p.price)}</p>
+        <p class="${stockClass(p.stock)}">Availability: ${stockText(p.stock)}</p>
+        <h2 style="font-size:1rem;margin-top:18px">Product description</h2>
+        <p class="muted">${esc(p.description || "No description yet.")}</p>
+        <div class="row" style="margin:18px 0">
+          <span class="qty">
+            <button data-step="-1" aria-label="Decrease quantity">&minus;</button>
+            <input id="qty" type="number" value="1" min="1" max="20" aria-label="Quantity">
+            <button data-step="1" aria-label="Increase quantity">+</button>
+          </span>
+        </div>
+        <div class="row">
+          <button id="addBtn" ${p.stock === 0 ? "disabled" : ""}>
+            ${p.stock === 0 ? "Out of stock" : "Add to Cart"}</button>
+          <button class="heart" data-wish="${p.id}" aria-pressed="${wishIds.has(p.id)}">
+            &#9825; Wishlist</button>
+        </div>
+      </div>
+    </div>
+    <h2 style="margin-top:36px">Related Products</h2>
+    ${productGrid(p.related || [])}`;
+
+  const qty = $("#qty");
+  $$("[data-step]").forEach(b => b.addEventListener("click", () =>
+    qty.value = Math.max(1, Math.min(20, (+qty.value || 1) + +b.dataset.step))));
+  $$("[data-img]").forEach(b => b.addEventListener("click", () => {
+    $("#mainImg").innerHTML = `<img src="${esc(b.dataset.img)}" alt="${esc(p.name)}">`;
+    $$("[data-img]").forEach(x => x.setAttribute("aria-current", String(x === b)));
+  }));
+  $("#addBtn")?.addEventListener("click", () => {
+    addToCart(p.id, Math.max(1, Math.min(20, +qty.value || 1)));
+    toast(`${p.name} added to cart`);
+  });
+};
+
+pages.cart = async () => {
+  const cart = store.cart, ids = Object.keys(cart).map(Number);
+  if (!ids.length) {
+    view.innerHTML = `<h1>Cart</h1>
+      <p class="empty">Your cart is empty.<br><br><a href="#/shop"><button>Browse products</button></a></p>`;
+    return;
+  }
+  const { items: all } = await api("/products?limit=100");
+  const lines = ids.map(id => all.find(p => p.id === id)).filter(Boolean);
+  // drop anything that vanished from the catalogue
+  ids.filter(id => !lines.some(p => p.id === id)).forEach(id => setQty(id, 0));
+
+  const subtotal = lines.reduce((s, p) => s + p.price * cart[p.id], 0);
+  const addresses = loggedIn() ? await api("/addresses").catch(() => []) : [];
+
+  view.innerHTML = `
+    <p class="crumb"><a href="#/">Home</a> / Cart</p>
+    <h1>Cart and Checkout</h1>
+    <div class="checkout">
+      <div>
+        <section class="panel">
+          <h2 style="font-size:.82rem;letter-spacing:.08em;text-transform:uppercase" class="muted">Cart items</h2>
+          ${lines.map(p => `<div class="line">
+            ${thumb(p)}
+            <div>
+              <a href="#/product/${p.id}"><strong>${esc(p.name)}</strong></a>
+              <div class="small muted">${money(p.price)} each</div>
+              <button class="btn-link small" data-remove="${p.id}">Remove</button>
+            </div>
+            <div style="text-align:right">
+              <span class="qty">
+                <button data-dec="${p.id}" aria-label="Decrease">&minus;</button>
+                <input value="${cart[p.id]}" data-qty="${p.id}" type="number" min="1" max="20" aria-label="Quantity of ${esc(p.name)}">
+                <button data-inc="${p.id}" aria-label="Increase">+</button>
+              </span>
+              <div style="margin-top:6px"><strong>${money(p.price * cart[p.id])}</strong></div>
+            </div></div>`).join("")}
+        </section>
+
+        <section class="panel" style="margin-top:18px">
+          <h2 style="font-size:.82rem;letter-spacing:.08em;text-transform:uppercase" class="muted">Delivery details</h2>
+          ${!loggedIn() ? `<p class="note">You need an account to place an order.
+            <a href="#/login">Log in or register</a>.</p>` : ""}
+          ${addresses.length ? `<label for="addrPick">Use a saved address</label>
+            <select id="addrPick"><option value="">Enter a new address</option>
+              ${addresses.map(a => `<option value="${a.id}">${esc(a.label)} — ${esc(a.name)}, ${esc(a.line)}</option>`).join("")}
+            </select>` : ""}
+          <form id="orderForm" novalidate>
+            <div class="form-grid">
+              <div><label for="oName">Customer name</label>
+                <input id="oName" name="name" value="${esc(store.name)}" maxlength="80" required></div>
+              <div><label for="oPhone">Phone</label>
+                <input id="oPhone" name="phone" inputmode="tel" minlength="10" maxlength="20" required></div>
+            </div>
+            <label for="oAddr">Delivery address</label>
+            <textarea id="oAddr" name="address" minlength="5" maxlength="300" required></textarea>
+            <div class="pay">
+              <label><input type="radio" name="payment" value="Cash on Delivery" checked>
+                <span><strong>Cash on Delivery</strong><br><span class="small muted">Pay the courier when it arrives.</span></span></label>
+              <label><input type="radio" name="payment" value="Online Payment">
+                <span><strong>Online payment option</strong><br><span class="small muted">Card / UPI / netbanking — demo only, no real charge.</span></span></label>
+            </div>
+            <button id="placeBtn" ${loggedIn() ? "" : "disabled"}>Place Order</button>
+          </form>
+        </section>
+      </div>
+
+      <aside class="panel summary">
+        <h2 style="font-size:.82rem;letter-spacing:.08em;text-transform:uppercase" class="muted">Order summary</h2>
+        <div class="row" style="margin-bottom:10px">
+          <input id="coupon" placeholder="Coupon code" style="flex:1" maxlength="20">
+          <button class="btn-ghost btn-sm" id="applyBtn">Apply</button>
+        </div>
+        <div id="couponMsg" class="small"></div>
+        <div class="sum-row"><span>Subtotal</span><span id="sSub">${money(subtotal)}</span></div>
+        <div class="sum-row"><span>Discount</span><span id="sDisc">${money(0)}</span></div>
+        <div class="sum-row"><span>Delivery</span><span id="sDel"></span></div>
+        <div class="sum-total"><span>Total</span><span id="sTotal"></span></div>
+        <p class="small muted" style="margin-top:10px">Free delivery on orders above INR 999.</p>
+      </aside>
+    </div>`;
+
+  let discount = 0, code = "";
+  const paint = () => {
+    const payable = subtotal - discount;
+    const delivery = payable >= 999 ? 0 : 49;
+    $("#sSub").textContent = money(subtotal);
+    $("#sDisc").textContent = discount ? "- " + money(discount) : money(0);
+    $("#sDel").textContent = delivery ? money(delivery) : "Free";
+    $("#sTotal").textContent = money(payable + delivery);
+  };
+  paint();
+
+  $("#applyBtn").addEventListener("click", async () => {
+    const v = $("#coupon").value.trim();
+    const msg = $("#couponMsg");
+    if (!v) { discount = 0; code = ""; msg.textContent = ""; return paint(); }
+    try {
+      const r = await api(`/offers/check?code=${encodeURIComponent(v)}&subtotal=${subtotal}`);
+      discount = r.discount; code = r.code;
+      msg.innerHTML = `<span class="pill ok">${esc(r.code)} applied — ${r.percent}% off</span>`;
+    } catch (e) {
+      discount = 0; code = "";
+      msg.innerHTML = `<span class="pill bad">${esc(e.message)}</span>`;
+    }
+    paint();
+  });
+
+  $("#addrPick")?.addEventListener("change", e => {
+    const a = addresses.find(x => String(x.id) === e.target.value);
+    if (!a) return;
+    $("#oName").value = a.name; $("#oPhone").value = a.phone;
+    $("#oAddr").value = [a.line, a.city, a.pincode].filter(Boolean).join(", ");
+  });
+  $$("[data-inc]").forEach(b => b.addEventListener("click", () => { addToCart(+b.dataset.inc, 1); route(); }));
+  $$("[data-dec]").forEach(b => b.addEventListener("click", () => { addToCart(+b.dataset.dec, -1); route(); }));
+  $$("[data-remove]").forEach(b => b.addEventListener("click", () => { setQty(+b.dataset.remove, 0); route(); }));
+  $$("[data-qty]").forEach(i => i.addEventListener("change", () => { setQty(+i.dataset.qty, +i.value); route(); }));
+
+  $("#orderForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const btn = $("#placeBtn");
+    const fd = new FormData(e.target);
+    btn.disabled = true; btn.textContent = "Placing…";
+    try {
+      const order = await api("/orders", "POST", {
+        name: fd.get("name"), phone: fd.get("phone"), address: fd.get("address"),
+        payment: fd.get("payment"), coupon: code,
+        items: Object.entries(store.cart).map(([id, qty]) => ({ product_id: +id, qty })),
+      });
+      store.cart = {}; refreshBadges();
+      toast("Order placed");
+      location.hash = "#/orders/" + order.id;
+    } catch (err) {
+      btn.disabled = false; btn.textContent = "Place Order";
+      const box = document.createElement("p");
+      box.className = "err"; box.textContent = err.message;
+      e.target.prepend(box);
+    }
+  });
+};
+
+pages.wishlist = async () => {
+  if (!loggedIn()) return needLogin("Wishlist");
+  const list = await api("/wishlist");
+  wishIds = new Set(list.map(p => p.id)); refreshBadges();
+  view.innerHTML = `<div class="with-side">${accountSide("Wishlist")}<section>
+    <h1>Wishlist</h1>
+    ${list.length ? productGrid(list)
+      : `<p class="empty">Nothing saved yet. Tap the &#9825; on any product.</p>`}
+  </section></div>`;
+};
+
+pages.account = async () => {
+  if (!loggedIn()) return needLogin("Profile");
+  const me = await api("/me");
+  store.name = me.name;
+  view.innerHTML = `<div class="with-side">${accountSide("Profile")}<section>
+    <h1>Profile</h1>
+    <div class="panel form-narrow">
+      <form id="profileForm">
+        <label for="pName">Name</label><input id="pName" name="name" value="${esc(me.name)}" required maxlength="80">
+        <label for="pPhone">Phone</label><input id="pPhone" name="phone" value="${esc(me.phone)}" maxlength="20">
+        <label for="pEmail">Email</label><input id="pEmail" value="${esc(me.email)}" disabled>
+        <p class="small muted">Email cannot be changed.</p>
+        <button>Save changes</button>
+      </form>
+    </div>
+    <div class="panel form-narrow" style="margin-top:18px">
+      <h2 style="font-size:1rem">Change password</h2>
+      <form id="pwForm">
+        <label for="cur">Current password</label><input id="cur" name="current" type="password" minlength="8" required>
+        <label for="new">New password</label><input id="new" name="new" type="password" minlength="8" required>
+        <button class="btn-ghost">Update password</button>
+      </form>
+    </div>
+  </section></div>`;
+
+  onSubmit("#profileForm", async fd => {
+    const u = await api("/me", "PUT", { name: fd.get("name"), phone: fd.get("phone") });
+    store.name = u.name; toast("Profile saved");
+  });
+  onSubmit("#pwForm", async (fd, form) => {
+    await api("/me/password", "PUT", { current: fd.get("current"), new: fd.get("new") });
+    form.reset(); toast("Password updated");
+  });
+};
+
+pages.addresses = async () => {
+  if (!loggedIn()) return needLogin("Addresses");
+  const list = await api("/addresses");
+  view.innerHTML = `<div class="with-side">${accountSide("Addresses")}<section>
+    <h1>Addresses</h1>
+    ${list.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+      ${list.map(a => `<div class="card">
+        <span class="pill">${esc(a.label)}</span>
+        <p style="margin:8px 0 2px"><strong>${esc(a.name)}</strong><br>
+        <span class="small muted">${esc(a.phone)}</span></p>
+        <p class="small">${esc([a.line, a.city, a.pincode].filter(Boolean).join(", "))}</p>
+        <button class="btn-link small" data-del-addr="${a.id}">Delete</button>
+      </div>`).join("")}</div>` : `<p class="empty">No saved addresses yet.</p>`}
+    <div class="panel form-narrow" style="margin-top:20px">
+      <h2 style="font-size:1rem">Add an address</h2>
+      <form id="addrForm">
+        <div class="form-grid">
+          <div><label for="aLabel">Label</label><input id="aLabel" name="label" value="Home" maxlength="30"></div>
+          <div><label for="aName">Full name</label><input id="aName" name="name" required maxlength="80"></div>
+        </div>
+        <label for="aPhone">Phone</label><input id="aPhone" name="phone" minlength="10" maxlength="20" required>
+        <label for="aLine">Address</label><textarea id="aLine" name="line" minlength="5" maxlength="200" required></textarea>
+        <div class="form-grid">
+          <div><label for="aCity">City</label><input id="aCity" name="city" maxlength="60"></div>
+          <div><label for="aPin">Pincode</label><input id="aPin" name="pincode" maxlength="10"></div>
+        </div>
+        <button>Save address</button>
+      </form>
+    </div>
+  </section></div>`;
+
+  $$("[data-del-addr]").forEach(b => b.addEventListener("click", async () => {
+    try { await api("/addresses/" + b.dataset.delAddr, "DELETE"); toast("Address deleted"); route(); }
+    catch (e) { toast(e.message); }
+  }));
+  onSubmit("#addrForm", async fd => {
+    await api("/addresses", "POST", Object.fromEntries(fd));
+    toast("Address saved"); route();
+  });
+};
+
+pages.orders = async (id) => {
+  if (!loggedIn()) return needLogin("My Orders");
+  if (id) {
+    const o = await api("/orders/" + id);
+    view.innerHTML = `<div class="with-side">${accountSide("My Orders")}<section>
+      <p class="crumb"><a href="#/orders">My Orders</a> / #GLW-${o.id}</p>
+      <h1>Order #GLW-${o.id}</h1>
+      <p class="muted small">Placed ${fmtDate(o.created)} · ${esc(o.payment)} · ${o.items.length} item(s)</p>
+      ${timeline(o.status)}
+      <div class="panel">
+        ${o.items.map(i => `<div class="line">
+          ${thumb(i)}
+          <div><strong>${esc(i.name)}</strong>
+            <div class="small muted">${money(i.price)} × ${i.qty}</div></div>
+          <div><strong>${money(i.price * i.qty)}</strong></div></div>`).join("")}
+        <div class="sum-row"><span>Subtotal</span><span>${money(o.subtotal)}</span></div>
+        ${o.discount ? `<div class="sum-row"><span>Discount ${o.coupon ? `(${esc(o.coupon)})` : ""}</span>
+          <span>- ${money(o.discount)}</span></div>` : ""}
+        <div class="sum-row"><span>Delivery</span><span>${o.delivery ? money(o.delivery) : "Free"}</span></div>
+        <div class="sum-total"><span>Total</span><span>${money(o.total)}</span></div>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h2 style="font-size:1rem">Delivery address</h2>
+        <p class="small">${esc(o.name)}<br>${esc(o.phone)}<br>${esc(o.address)}</p>
+      </div>
+    </section></div>`;
+    return;
+  }
+  const list = await api("/orders");
+  view.innerHTML = `<div class="with-side">${accountSide("My Orders")}<section>
+    <h1>Order History</h1>
+    ${list.length ? `<div class="scroll panel" style="padding:0">
+      <table><thead><tr><th>Order ID</th><th>Date</th><th>Total</th><th>Status</th><th></th></tr></thead>
+      <tbody>${list.map(o => `<tr>
+        <td><a href="#/orders/${o.id}">#GLW-${o.id}</a></td>
+        <td>${fmtDate(o.created)}</td>
+        <td>${money(o.total)}</td>
+        <td><span class="pill ${o.status === "Delivered" ? "ok" : ""}">${esc(o.status)}</span></td>
+        <td><a class="small" href="#/orders/${o.id}">View</a></td></tr>`).join("")}</tbody></table></div>`
+      : `<p class="empty">No orders yet. <a href="#/shop">Start shopping</a>.</p>`}
+  </section></div>`;
+};
+
+pages.login = async () => {
+  if (loggedIn()) { location.hash = "#/account"; return; }
+  view.innerHTML = `<h1>Log in or register</h1>
+    <div class="panel form-narrow">
+      <form id="authForm">
+        <label for="aN">Name <span class="muted small">(register only)</span></label>
+        <input id="aN" name="name" maxlength="80">
+        <label for="aE">Email</label><input id="aE" name="email" type="email" required>
+        <label for="aP">Password</label><input id="aP" name="password" type="password" minlength="8" required>
+        <p class="small muted">At least 8 characters.</p>
+        <div class="row">
+          <button name="action" value="login">Log in</button>
+          <button class="btn-ghost" name="action" value="register">Register</button>
+        </div>
+      </form>
+    </div>`;
+  $("#authForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const action = e.submitter?.value || "login";
+    $$(".err", e.target).forEach(n => n.remove());
+    try {
+      const body = { email: fd.get("email"), password: fd.get("password") };
+      if (action === "register") body.name = fd.get("name") || "Customer";
+      const r = await api("/" + action, "POST", body);
+      store.token = r.token; store.isAdmin = r.is_admin; store.name = r.name || "";
+      await loadWishIds();
+      toast(action === "login" ? "Welcome back" : "Account created");
+      location.hash = r.is_admin ? "#/admin" : "#/";
+    } catch (err) {
+      const p = document.createElement("p");
+      p.className = "err"; p.textContent = err.message;
+      e.target.prepend(p);
+    }
+  });
+};
+
+pages.help = async () => {
+  view.innerHTML = `<p class="crumb"><a href="#/">Home</a> / Help</p>
+    <h1>Help &amp; Policies</h1>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+      <div class="card"><h2 style="font-size:1rem">Shipping</h2>
+        <p class="small muted">Orders are packed within 24 hours. Delivery is free above INR 999, otherwise INR 49.</p></div>
+      <div class="card"><h2 style="font-size:1rem">Returns</h2>
+        <p class="small muted">Unopened items can be returned within 7 days of delivery.</p></div>
+      <div class="card"><h2 style="font-size:1rem">Contact</h2>
+        <p class="small muted">Write to care@glowora.example — we reply within one working day.</p></div>
+      <div class="card"><h2 style="font-size:1rem">Privacy</h2>
+        <p class="small muted">We store only what is needed to deliver your order. Passwords are hashed.</p></div>
+    </div>`;
+};
+
+/* ---------- admin ---------- */
+function adminGuard() {
+  if (!loggedIn()) { needLogin("Admin"); return false; }
+  if (!store.isAdmin) {
+    view.innerHTML = `<h1>Admin</h1><p class="err">This account is not an admin.</p>
+      <p class="small muted">Run <code>python seed.py your@email.com</code> to grant access, then log in again.</p>`;
+    return false;
+  }
+  return true;
 }
+
+pages.admin = async (section) => {
+  if (!adminGuard()) return;
+  const which = section || "dashboard";
+  if (which === "dashboard") return adminDashboard();
+  if (which === "products") return adminProducts();
+  if (which === "orders") return adminOrders();
+  if (which === "customers") return adminCustomers();
+  if (which === "offers") return adminOffers();
+  if (which === "reports") return adminReports();
+  return adminDashboard();
+};
+
+async function adminDashboard() {
+  const d = await api("/admin/dashboard");
+  view.innerHTML = `<div class="with-side">${adminSide("Dashboard")}<section>
+    <h1>Dashboard</h1>
+    <div class="stats">
+      <div class="stat"><div class="k">Orders</div><div class="v">${d.count}</div></div>
+      <div class="stat"><div class="k">Sales</div><div class="v">${money(d.sales)}</div></div>
+      <div class="stat"><div class="k">Low stock</div><div class="v">${d.low}</div></div>
+      <div class="stat"><div class="k">Customers</div><div class="v">${d.customers}</div></div>
+    </div>
+    <h2>Recent Orders</h2>
+    ${d.orders.length ? `<div class="scroll panel" style="padding:0"><table>
+      <thead><tr><th>Order / Customer</th><th>Date</th><th>Total</th><th>Status</th></tr></thead>
+      <tbody>${d.orders.map(o => `<tr>
+        <td><a href="#/orders/${o.id}">#GLW-${o.id}</a><div class="small muted">${esc(o.name || "Customer")}</div></td>
+        <td>${fmtDate(o.created)}</td><td>${money(o.total)}</td>
+        <td><select data-status="${o.id}">${STATUSES.map(s =>
+          `<option ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}</select></td>
+      </tr>`).join("")}</tbody></table></div>` : `<p class="empty">No orders yet.</p>`}
+    <p style="margin-top:18px"><a href="#/admin/reports">View the sales report &rarr;</a></p>
+  </section></div>`;
+  bindStatus();
+}
+
+function bindStatus() {
+  $$("[data-status]").forEach(sel => sel.addEventListener("change", async () => {
+    try {
+      await api("/admin/orders/" + sel.dataset.status, "PATCH", { status: sel.value });
+      toast("Order #GLW-" + sel.dataset.status + " → " + sel.value);
+    } catch (e) { toast(e.message); route(); }
+  }));
+}
+
+async function adminOrders() {
+  const d = await api("/admin/dashboard");
+  view.innerHTML = `<div class="with-side">${adminSide("Orders")}<section>
+    <h1>Orders</h1>
+    ${d.orders.length ? `<div class="scroll panel" style="padding:0"><table>
+      <thead><tr><th>Order</th><th>Customer</th><th>Date</th><th>Items</th><th>Total</th><th>Status</th></tr></thead>
+      <tbody>${d.orders.map(o => `<tr>
+        <td><a href="#/orders/${o.id}">#GLW-${o.id}</a></td>
+        <td>${esc(o.name || "—")}<div class="small muted">${esc(o.phone)}</div></td>
+        <td>${fmtDate(o.created)}</td>
+        <td>${o.items.length}</td>
+        <td>${money(o.total)}</td>
+        <td><select data-status="${o.id}">${STATUSES.map(s =>
+          `<option ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}</select></td>
+      </tr>`).join("")}</tbody></table></div>` : `<p class="empty">No orders yet.</p>`}
+  </section></div>`;
+  bindStatus();
+}
+
+async function adminCustomers() {
+  const list = await api("/admin/customers");
+  view.innerHTML = `<div class="with-side">${adminSide("Customers")}<section>
+    <h1>Customers</h1>
+    ${list.length ? `<div class="scroll panel" style="padding:0"><table>
+      <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Orders</th><th>Spent</th><th>Joined</th></tr></thead>
+      <tbody>${list.map(c => `<tr>
+        <td>${esc(c.name)}</td><td class="small">${esc(c.email)}</td>
+        <td class="small">${esc(c.phone || "—")}</td><td>${c.orders}</td>
+        <td>${money(c.spent)}</td><td class="small">${fmtDate(c.created)}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="empty">No customers yet.</p>`}
+  </section></div>`;
+}
+
+async function adminReports() {
+  const r = await api("/admin/report?days=14");
+  const max = Math.max(1, ...r.points.map(p => p.sales));
+  const totalSales = r.points.reduce((s, p) => s + p.sales, 0);
+  const totalOrders = r.points.reduce((s, p) => s + p.orders, 0);
+  view.innerHTML = `<div class="with-side">${adminSide("Reports")}<section>
+    <h1>Sales Report</h1>
+    <p class="muted small">Last ${r.days} days · ${totalOrders} orders · ${money(totalSales)}</p>
+    <div class="panel">
+      ${r.points.length ? `<div class="chart">${r.points.map(p => `
+        <div class="bar" title="${p.day}: ${money(p.sales)} from ${p.orders} order(s)">
+          <i style="height:${Math.round(p.sales / max * 100)}%"></i>
+          <span>${p.day.slice(5)}</span></div>`).join("")}</div>`
+        : `<p class="empty">No sales in this period yet.</p>`}
+    </div>
+    ${r.points.length ? `<div class="scroll panel" style="padding:0;margin-top:18px"><table>
+      <thead><tr><th>Date</th><th>Orders</th><th>Sales</th></tr></thead>
+      <tbody>${r.points.map(p => `<tr><td>${p.day}</td><td>${p.orders}</td><td>${money(p.sales)}</td></tr>`).join("")}
+      </tbody></table></div>` : ""}
+  </section></div>`;
+}
+
+async function adminOffers() {
+  const list = await api("/admin/offers");
+  view.innerHTML = `<div class="with-side">${adminSide("Offers")}<section>
+    <h1>Offers</h1>
+    ${list.length ? `<div class="scroll panel" style="padding:0"><table>
+      <thead><tr><th>Code</th><th>Title</th><th>Percent</th><th>Min total</th><th>Status</th><th></th></tr></thead>
+      <tbody>${list.map(o => `<tr>
+        <td><strong>${esc(o.code)}</strong></td><td class="small">${esc(o.title)}</td>
+        <td>${o.percent}%</td><td>${money(o.min_total)}</td>
+        <td><span class="pill ${o.active ? "ok" : "bad"}">${o.active ? "Active" : "Off"}</span></td>
+        <td><button class="btn-link small" data-del-offer="${o.id}">Delete</button></td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="empty">No offers yet.</p>`}
+    <div class="panel form-narrow" style="margin-top:20px">
+      <h2 style="font-size:1rem">Add an offer</h2>
+      <form id="offerForm">
+        <label for="oCode">Code</label><input id="oCode" name="code" placeholder="GLOW10" required minlength="3" maxlength="20">
+        <label for="oTitle">Title</label><input id="oTitle" name="title" maxlength="80" placeholder="10% off your order">
+        <div class="form-grid">
+          <div><label for="oPct">Percent off</label><input id="oPct" name="percent" type="number" min="1" max="90" value="10" required></div>
+          <div><label for="oMin">Minimum total</label><input id="oMin" name="min_total" type="number" min="0" value="0"></div>
+        </div>
+        <button>Save offer</button>
+      </form>
+    </div>
+  </section></div>`;
+  $$("[data-del-offer]").forEach(b => b.addEventListener("click", async () => {
+    try { await api("/admin/offers/" + b.dataset.delOffer, "DELETE"); toast("Offer deleted"); route(); }
+    catch (e) { toast(e.message); }
+  }));
+  onSubmit("#offerForm", async fd => {
+    await api("/admin/offers", "POST", {
+      code: fd.get("code"), title: fd.get("title"),
+      percent: +fd.get("percent"), min_total: +fd.get("min_total") || 0,
+    });
+    toast("Offer saved"); route();
+  });
+}
+
+async function adminProducts() {
+  const q = adminProductFilter.q, cat = adminProductFilter.category;
+  const qs = new URLSearchParams();
+  if (q) qs.set("q", q);
+  if (cat) qs.set("category", cat);
+  const list = await api("/admin/products?" + qs);
+  view.innerHTML = `<div class="with-side">${adminSide("Products")}<section>
+    <div class="shop-head"><h1 style="margin:0">Products</h1>
+      <button id="newBtn" class="btn-ghost btn-sm">+ Add Product</button></div>
+    <div class="row" style="margin-bottom:14px">
+      <input id="apQ" placeholder="Search products" value="${esc(q)}" style="max-width:240px">
+      <select id="apCat" style="max-width:200px"><option value="">All categories</option>
+        ${CATS.map(c => `<option ${c === cat ? "selected" : ""}>${c}</option>`).join("")}</select>
+    </div>
+    ${list.length ? `<div class="scroll panel" style="padding:0"><table>
+      <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock / Status</th><th></th></tr></thead>
+      <tbody>${list.map(p => `<tr>
+        <td><div class="row" style="gap:10px;flex-wrap:nowrap">
+          <span style="width:40px;flex:0 0 40px">${thumb(p)}</span>
+          <span>${esc(p.name)}</span></div></td>
+        <td>${esc(p.category)}</td><td>${money(p.price)}</td>
+        <td>${p.stock} /
+          <span class="pill ${!p.active ? "bad" : p.stock === 0 ? "bad" : p.stock < 10 ? "warn" : "ok"}">
+          ${!p.active ? "Hidden" : p.stock === 0 ? "Out of stock" : p.stock < 10 ? "Low stock" : "Active"}</span></td>
+        <td><button class="btn-link small" data-edit="${p.id}">Edit</button>
+          ${p.active ? `<button class="btn-link small" data-hide="${p.id}">Hide</button>` : ""}</td>
+      </tr>`).join("")}</tbody></table></div>` : `<p class="empty">No products matched.</p>`}
+
+    <div class="panel" id="formPanel" style="margin-top:20px">
+      <h2 style="font-size:1rem" id="formTitle">Add / Edit Product</h2>
+      <form id="prodForm">
+        <div class="form-grid">
+          <div><label for="fName">Product name</label><input id="fName" name="name" required maxlength="120"></div>
+          <div><label for="fCat2">Category</label><select id="fCat2" name="category">
+            ${CATS.map(c => `<option>${c}</option>`).join("")}</select></div>
+        </div>
+        <label for="fDesc">Description</label><textarea id="fDesc" name="description" maxlength="2000"></textarea>
+        <div class="form-grid">
+          <div><label for="fPrice">Price</label><input id="fPrice" name="price" type="number" min="1" required></div>
+          <div><label for="fStock">Stock quantity</label><input id="fStock" name="stock" type="number" min="0" required></div>
+        </div>
+        <label for="fFile">Product image upload</label>
+        <input id="fFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
+        <p class="small muted">JPG, PNG, WEBP or GIF, up to 2 MB.</p>
+        <div id="preview" style="max-width:150px"></div>
+        <input type="hidden" id="fImage" name="image">
+        <div class="row" style="margin-top:12px">
+          <button id="saveBtn">Save Product</button>
+          <button type="button" class="btn-ghost" id="resetBtn">Clear</button>
+        </div>
+      </form>
+    </div>
+  </section></div>`;
+
+  let editing = null;
+  const form = $("#prodForm");
+  const setImage = src => {
+    $("#fImage").value = src || "";
+    $("#preview").innerHTML = src ? `<img src="${esc(src)}" alt="Preview" style="border-radius:9px;margin-top:8px">` : "";
+  };
+  const reset = () => {
+    editing = null; form.reset(); setImage("");
+    $("#formTitle").textContent = "Add / Edit Product";
+  };
+
+  let t;
+  $("#apQ").addEventListener("input", e => {
+    clearTimeout(t); adminProductFilter.q = e.target.value;
+    t = setTimeout(adminProducts, 220);
+  });
+  $("#apCat").addEventListener("change", e => {
+    adminProductFilter.category = e.target.value; adminProducts();
+  });
+  $("#newBtn").addEventListener("click", () => { reset(); $("#fName").focus(); });
+  $("#resetBtn").addEventListener("click", reset);
+
+  $$("[data-edit]").forEach(b => b.addEventListener("click", () => {
+    const p = list.find(x => x.id === +b.dataset.edit);
+    editing = p.id;
+    $("#formTitle").textContent = "Editing: " + p.name;
+    form.elements.name.value = p.name;
+    form.elements.category.value = p.category;
+    form.elements.description.value = p.description;
+    form.elements.price.value = p.price;
+    form.elements.stock.value = p.stock;
+    setImage(p.image);
+    $("#formPanel").scrollIntoView({ behavior: "smooth", block: "center" });
+  }));
+  $$("[data-hide]").forEach(b => b.addEventListener("click", async () => {
+    try { await api("/products/" + b.dataset.hide, "DELETE"); toast("Product hidden"); adminProducts(); }
+    catch (e) { toast(e.message); }
+  }));
+  $("#fFile").addEventListener("change", async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try { setImage(await upload(file)); toast("Image uploaded"); }
+    catch (err) { toast(err.message); e.target.value = ""; }
+  });
+
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const btn = $("#saveBtn");
+    btn.disabled = true;
+    try {
+      const body = {
+        name: fd.get("name"), category: fd.get("category"),
+        description: fd.get("description") || "",
+        price: +fd.get("price"), stock: +fd.get("stock"),
+        image: fd.get("image") || "", active: true,
+      };
+      await api("/products" + (editing ? "/" + editing : ""), editing ? "PUT" : "POST", body);
+      toast(editing ? "Product updated" : "Product added");
+      adminProducts();
+    } catch (err) {
+      toast(err.message);
+    } finally { btn.disabled = false; }
+  });
+}
+const adminProductFilter = { q: "", category: "" };
+
+/* ---------- shared form helper ---------- */
+function onSubmit(sel, fn) {
+  const form = $(sel);
+  if (!form) return;
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    $$(".err", form).forEach(n => n.remove());
+    const btn = form.querySelector("button:not([type=button])");
+    if (btn) btn.disabled = true;
+    try { await fn(new FormData(form), form); }
+    catch (err) {
+      const p = document.createElement("p");
+      p.className = "err"; p.textContent = err.message;
+      form.prepend(p);
+    } finally { if (btn) btn.disabled = false; }
+  });
+}
+function needLogin(what) {
+  view.innerHTML = `<h1>${esc(what)}</h1>
+    <p class="empty">Please <a href="#/login">log in</a> to see this page.</p>`;
+}
+
+/* ---------- router ---------- */
+const currentRoute = () => (location.hash.split("/")[1] || "");
+
 async function route() {
-  const [, name = "", arg] = location.hash.split("/");
-  try { await (pages[name] || pages[""])(arg); }
-  catch (e) { view.textContent = e.message + ". Please log in from Account if this page needs it."; }
+  const parts = location.hash.replace(/^#\/?/, "").split("/");
+  const name = parts[0] || "";
+  const arg = parts[1] ? decodeURIComponent(parts[1]) : undefined;
+  const page = pages[name];
+
+  $$("#nav a").forEach(a => a.classList.toggle("active",
+    a.getAttribute("href") === "#/" + name || (name === "" && a.getAttribute("href") === "#/")));
+  $("#nav").classList.remove("open");
+  $("#burger").setAttribute("aria-expanded", "false");
+
+  view.innerHTML = `<p class="muted">Loading…</p>`;
+  try {
+    if (!page) {
+      view.innerHTML = `<h1>Page not found</h1>
+        <p class="empty">That page does not exist. <a href="#/">Go home</a>.</p>`;
+    } else {
+      await page(arg);
+    }
+  } catch (e) {
+    view.innerHTML = `<h1>Something went wrong</h1><p class="err">${esc(e.message)}</p>
+      <p class="small muted">If this page needs an account, <a href="#/login">log in</a> and try again.</p>`;
+  }
+  refreshBadges();
+  window.scrollTo({ top: 0, behavior: "instant" });
 }
-onhashchange = route;
-route();
+
+/* ---------- global events ---------- */
+document.addEventListener("click", e => {
+  const add = e.target.closest("[data-add]");
+  if (add) { addToCart(+add.dataset.add); toast("Added to cart"); return; }
+  const wish = e.target.closest("[data-wish]");
+  if (wish) { toggleWish(+wish.dataset.wish, wish); return; }
+  if (e.target.closest("[data-logout]")) {
+    store.clear(); wishIds = new Set(); refreshBadges();
+    toast("Logged out"); location.hash = "#/";
+  }
+});
+$("#burger").addEventListener("click", () => {
+  const nav = $("#nav"), open = nav.classList.toggle("open");
+  $("#burger").setAttribute("aria-expanded", String(open));
+});
+$("#searchForm").addEventListener("submit", e => {
+  e.preventDefault();
+  shopFilters.q = $("#globalSearch").value;
+  shopFilters.category = "";
+  location.hash = "#/shop";
+  if (currentRoute() === "shop") route();
+});
+
+window.addEventListener("hashchange", route);
+$("#year").textContent = new Date().getFullYear();
+
+(async () => {
+  await loadWishIds();
+  refreshBadges();
+  route();
+})();

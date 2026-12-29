@@ -5,3 +5,4 @@ psycopg[binary]
 pydantic[email]>=2
 PyJWT
 python-dotenv
+python-multipart

@@ -1,6 +1,6 @@
 import os
 from datetime import datetime, timezone
-from sqlalchemy import create_engine, ForeignKey
+from sqlalchemy import create_engine, ForeignKey, UniqueConstraint, Index
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 try:  # load .env when present, so seed.py and uvicorn both pick it up
@@ -12,6 +12,9 @@ except ImportError:
 engine = create_engine(os.environ["DATABASE_URL"])
 Session = sessionmaker(engine)
 
+def now():
+    return datetime.now(timezone.utc)
+
 class Base(DeclarativeBase): pass
 
 class User(Base):
@@ -19,34 +22,74 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str]
     email: Mapped[str] = mapped_column(unique=True)
+    phone: Mapped[str] = mapped_column(default="")
     password: Mapped[str]
     is_admin: Mapped[bool] = mapped_column(default=False)
+    created: Mapped[datetime] = mapped_column(default=now)
 
 class Product(Base):
     __tablename__ = "products"
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str]
-    category: Mapped[str]
+    name: Mapped[str] = mapped_column(index=True)
+    category: Mapped[str] = mapped_column(index=True)
     description: Mapped[str] = mapped_column(default="")
     price: Mapped[int]
     stock: Mapped[int]
+    image: Mapped[str] = mapped_column(default="")
+    active: Mapped[bool] = mapped_column(default=True)
+
+class Address(Base):
+    __tablename__ = "addresses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(default="Home")
+    name: Mapped[str]
+    phone: Mapped[str]
+    line: Mapped[str]
+    city: Mapped[str] = mapped_column(default="")
+    pincode: Mapped[str] = mapped_column(default="")
+
+class Wishlist(Base):
+    __tablename__ = "wishlist"
+    __table_args__ = (UniqueConstraint("user_id", "product_id", name="uq_wishlist_user_product"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"))
+
+class Offer(Base):
+    __tablename__ = "offers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(unique=True)
+    title: Mapped[str] = mapped_column(default="")
+    percent: Mapped[int] = mapped_column(default=0)
+    min_total: Mapped[int] = mapped_column(default=0)
+    active: Mapped[bool] = mapped_column(default=True)
 
 class Order(Base):
     __tablename__ = "orders"
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(default="")
     phone: Mapped[str]
     address: Mapped[str]
+    subtotal: Mapped[int] = mapped_column(default=0)
+    discount: Mapped[int] = mapped_column(default=0)
+    delivery: Mapped[int] = mapped_column(default=0)
     total: Mapped[int] = mapped_column(default=0)
+    coupon: Mapped[str] = mapped_column(default="")
+    payment: Mapped[str] = mapped_column(default="Cash on Delivery")
     status: Mapped[str] = mapped_column(default="Placed")
-    created: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
-    items: Mapped[list["Item"]] = relationship()
+    created: Mapped[datetime] = mapped_column(default=now, index=True)
+    items: Mapped[list["Item"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
 
 class Item(Base):
     __tablename__ = "order_items"
     id: Mapped[int] = mapped_column(primary_key=True)
-    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     name: Mapped[str]
     price: Mapped[int]
     qty: Mapped[int]
+    image: Mapped[str] = mapped_column(default="")
+
+Index("ix_orders_user_created", Order.user_id, Order.created.desc())

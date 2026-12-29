@@ -1,8 +1,45 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Glowora</title>
-<link rel="stylesheet" href="style.css"></head><body>
-<header><a href="#/"><b>GLOWORA</b></a>
-<nav><a href="#/">Home</a><a href="#/shop">Shop</a><a href="#/cart">Cart</a><a href="#/orders">My Orders</a><a href="#/login">Account</a><a href="#/admin">Admin</a></nav></header>
-<main id="view"></main>
-<footer>Help · Contact · Shipping · Returns · Privacy</footer>
-<script src="app.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glowora</title>
+<meta name="description" content="Glowora — everyday skincare, make-up, haircare and body care.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>&#128132;</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#view">Skip to content</a>
+
+<header class="site-head">
+  <a class="brand" href="#/">GLOWORA</a>
+
+  <button class="burger" id="burger" aria-label="Menu" aria-expanded="false">&#9776;</button>
+
+  <nav id="nav" class="nav">
+    <a href="#/">Home</a>
+    <a href="#/shop">Shop</a>
+    <a href="#/categories">Categories</a>
+    <a href="#/offers">Offers</a>
+    <form class="search" id="searchForm" role="search">
+      <input id="globalSearch" type="search" placeholder="Search products" aria-label="Search products">
+    </form>
+    <a href="#/account">Account</a>
+    <a href="#/wishlist">Wishlist <span class="badge" id="wishCount" hidden>0</span></a>
+    <a href="#/cart">Cart <span class="badge" id="cartCount" hidden>0</span></a>
+    <a href="#/admin" id="adminLink" hidden>Admin</a>
+  </nav>
+</header>
+
+<main id="view" tabindex="-1"></main>
+
+<footer class="site-foot">
+  <span>&copy; <span id="year"></span> Glowora</span>
+  <nav><a href="#/help">Help</a><a href="#/help">Contact</a><a href="#/help">Shipping</a><a href="#/help">Returns</a><a href="#/help">Privacy</a></nav>
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
