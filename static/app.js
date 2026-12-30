@@ -1012,6 +1012,40 @@ pages.admin = async (section) => {
   return adminDashboard();
 };
 
+// The same facts the cancellation email carries, on screen, so the shop can
+// catch up without digging through an inbox.
+const cancelledBy = o => o.cancelled_by === "shop" ? "cancelled by you"
+  : o.cancelled_by === "customer" ? "cancelled by the customer"
+  : "cancelled";        // blank on orders from before this was recorded
+
+function cancellationPanel(d) {
+  const list = d.cancellations || [];
+  if (!list.length) return "";
+  return `<h2>Recent Cancellations
+      <span class="badge badge-bad">${d.cancelled}</span></h2>
+    <div class="panel">
+      ${list.map(o => `<div class="cx-row">
+        <div>
+          <a href="#/orders/${o.id}"><strong>#GLW-${o.id}</strong></a>
+          <span class="small muted"> ${esc(o.name || "Customer")}</span>
+          <div class="small muted">${esc(fmtDate(o.cancelled || o.created))}
+            · ${esc(cancelledBy(o))}
+            · ${o.items.length} item${o.items.length === 1 ? "" : "s"}</div>
+          ${o.cancel_reason
+            ? `<div class="small cx-reason">&ldquo;${esc(o.cancel_reason)}&rdquo;</div>`
+            : `<div class="small muted">No reason given</div>`}
+        </div>
+        <div class="cx-total"><strong>${money(o.total)}</strong>
+          <div class="small muted">back in stock</div></div>
+      </div>`).join("")}
+      ${d.cancelled > list.length
+        ? `<p class="small muted" style="margin:10px 0 0">Showing the latest
+             ${list.length} of ${d.cancelled}.
+             <a href="#/admin/orders">See all orders &rarr;</a></p>`
+        : ""}
+    </div>`;
+}
+
 async function adminDashboard() {
   const d = await api("/admin/dashboard");
   view.innerHTML = `<div class="with-side">${adminSide("Dashboard")}<section>
@@ -1024,7 +1058,8 @@ async function adminDashboard() {
       <div class="stat"><div class="k">Customers</div><div class="v">${d.customers}</div></div>
     </div>
     ${d.cancelled ? `<p class="small muted">Orders and Sales leave out
-      ${d.cancelled} cancelled order${d.cancelled === 1 ? "" : "s"}.</p>` : ""}
+      cancelled orders.</p>` : ""}
+    ${cancellationPanel(d)}
     <h2>Recent Orders</h2>
     ${d.orders.length ? `<div class="scroll panel" style="padding:0"><table>
       <thead><tr><th>Order / Customer</th><th>Date</th><th>Total</th><th>Status</th></tr></thead>

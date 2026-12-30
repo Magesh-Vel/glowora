@@ -878,6 +878,11 @@ def dashboard(_=Depends(admin), db=Depends(get_db)):
             select(func.coalesce(func.sum(Order.total), 0)).where(live)),
         "cancelled": db.scalar(
             select(func.count(Order.id)).where(Order.status == CANCELLED)),
+        # what the cancellation email said, so the shop can catch up on screen
+        "cancellations": [order_out(o) for o in db.scalars(
+            select(Order).where(Order.status == CANCELLED)
+            .order_by(Order.cancelled.desc().nullslast(), Order.id.desc())
+            .limit(5))],
         "low": db.scalar(select(func.count(Product.id)).where(needs_restock())),
         "customers": db.scalar(select(func.count(User.id)).where(User.is_admin.is_(False))),
         "orders": [order_out(o) for o in db.scalars(
@@ -976,13 +981,15 @@ def cancel_order(oid: int, d: CancelIn, user=Depends(current_user), db=Depends(g
         p = db.get(Product, it.product_id, with_for_update=True)
         if p:                      # a product deleted outright would be gone
             p.stock += it.qty
+    # an admin cancelling their own order counts as the customer doing it
+    by_admin = user.is_admin and o.user_id != user.id
     o.status = CANCELLED
     o.cancelled = datetime.now(timezone.utc)
     o.cancel_reason = d.reason.strip()
+    o.cancelled_by = "shop" if by_admin else "customer"
     db.commit()
 
     out = order_out(o)             # read before the alert touches the session
-    by_admin = user.is_admin and o.user_id != user.id
     owner_email = db.scalar(select(User.email).where(User.id == o.user_id))
     # returning stock can lift a product back above its level, which clears the
     # alert flag so the next dip warns again

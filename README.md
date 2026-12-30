@@ -106,6 +106,12 @@ Every product carries `rating` (a one-decimal average, or `null`) and `reviews` 
   and out of the `Status` schema: it is an end state, not a step, and it needs its
   own endpoint because the stock has to go back. A cancelled order cannot be moved
   on again, or the same stock would be sold twice.
+- **Recent Cancellations** on the dashboard shows the same facts the cancellation
+  email carries — who, when, the reason, the total, and whether the customer or
+  the shop called it off — so there is no need to dig through an inbox. The five
+  newest are shown, with a link on to the full order list. `orders.cancelled_by`
+  records this; it is blank on orders cancelled before the column existed, and an
+  admin cancelling their own order counts as the customer.
 - **Cancelling emails both sides, as appropriate.** The customer always gets a
   confirmation, even when they cancelled it themselves, because a Cash on Delivery
   order leaves no other paper trail; the wording switches between *You cancelled*
