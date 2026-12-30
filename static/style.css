@@ -254,3 +254,67 @@ tbody tr:last-child td{border-bottom:0}
   .product h3 a,.line a,main p > a,.stat a,.row > a{display:inline-block;padding:3px 0}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* ---------- small helpers ----------
+   These replace the style="..." attributes the markup used to carry. With none
+   left, the Content-Security-Policy in deploy/nginx.conf can refuse inline
+   styles outright instead of allowing them. Every value here is the one the
+   markup had before, kept exactly, so nothing moves on screen. */
+
+/* a heading inside a panel, which should not shout */
+.h-sm{font-size:1rem}
+/* the small uppercase label above a group, e.g. "Order summary" */
+.eyebrow{font-size:.82rem;letter-spacing:.08em;text-transform:uppercase}
+.tracked{letter-spacing:.14em}
+.price-lg{font-size:1.7rem}
+
+/* a panel holding a table, which brings its own padding */
+.flush{padding:0}
+
+/* grids wanting a different minimum column than .grid's 210px */
+.grid-170{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.grid-230{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.grid-240{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+
+/* the 40px image cell in an admin table row, and the row that holds it */
+.thumb-cell{width:40px;flex:0 0 40px}
+.row-tight{gap:10px;flex-wrap:nowrap}
+.between{justify-content:space-between}
+
+/* the square stand-in when a product has no image, and the upload preview */
+.img-placeholder{padding:40%}
+.preview-img{border-radius:9px;margin-top:8px}
+
+.nowrap{white-space:nowrap}
+.text-left{text-align:left}
+.text-right{text-align:right}
+.flex-1{flex:1}
+.w-46{width:46%}
+.mw-150{max-width:150px}
+.mw-200{max-width:200px}
+.mw-240{max-width:240px}
+.mw-260{max-width:260px}
+
+/* spacing, in the steps the markup already used. Headings arrive with
+   margin:0 0 .5em and paragraphs with the browser's 1em, so .m-0 and .caption
+   set every side rather than just the top. */
+.m-0{margin:0}
+.mt-0{margin-top:0}
+.mt-4{margin-top:4px}
+.mt-6{margin-top:6px}
+.mt-10{margin-top:10px}
+.mt-12{margin-top:12px}
+.mt-14{margin-top:14px}
+.mt-16{margin-top:16px}
+.mt-18{margin-top:18px}
+.mt-20{margin-top:20px}
+.mt-36{margin-top:36px}
+.mb-10{margin-bottom:10px}
+.mb-14{margin-bottom:14px}
+.mb-28{margin-bottom:28px}
+.mb-30{margin-bottom:30px}
+.my-18{margin:18px 0}
+/* the name line in an address card */
+.addr-name{margin:8px 0 2px}
+/* a line of explanation under a panel, e.g. "Showing the latest 5 of 7" */
+.caption{margin:10px 0 0}

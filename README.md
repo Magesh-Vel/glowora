@@ -209,6 +209,15 @@ Files for this live in `deploy/`.
    `/api/login` and `/api/forgot-password`. Edit the two `server_name` lines and
    the certificate paths, then `nginx -t` before reloading. Get the certificate
    with certbot; the HTTP block keeps the renewal path open.
+
+**The policy allows no inline anything.** Neither `script-src` nor `style-src`
+carries `'unsafe-inline'`, which is only possible because the pages contain no
+inline `<script>` and no `style="..."` attribute — the helper classes at the
+foot of `style.css` exist for exactly that. If you add an inline style it will
+simply stop applying under the policy and the browser console will say why; add
+a class instead. Where a value genuinely comes from data, such as the height of
+a bar in the sales chart, set it in script with `el.style.height = ...`, which
+CSP does not count as an inline style.
 6. **Check it.** From another machine: `curl -I https://your-domain` should show
    the headers, `https://your-domain/docs` should be 404, and plain `http://`
    should redirect.

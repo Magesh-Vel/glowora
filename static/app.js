@@ -135,7 +135,7 @@ const ratingLine = p => p.reviews
 
 // one review, with Edit/Delete when it belongs to the person reading it
 const reviewCard = (r, mine) => `<article class="review">
-  <div class="row" style="justify-content:space-between">
+  <div class="row between">
     <div>
       <span class="stars">${stars(r.rating)}</span>
       <strong>${esc(r.name || "Customer")}</strong>
@@ -151,7 +151,7 @@ const reviewCard = (r, mine) => `<article class="review">
 
 // the review form: a 1-5 choice plus optional words
 const reviewForm = (pid, existing) => `<form id="reviewForm" class="panel" data-pid="${pid}">
-  <h3 style="font-size:1rem;margin-top:0">${existing ? "Edit your review" : "Write a review"}</h3>
+  <h3 class="h-sm mt-0">${existing ? "Edit your review" : "Write a review"}</h3>
   <label for="rvRating">Your rating</label>
   <select id="rvRating" name="rating" required>
     ${[5, 4, 3, 2, 1].map(n => `<option value="${n}" ${existing && existing.rating === n ? "selected" : ""}>
@@ -183,7 +183,7 @@ function reviewsBlock(p) {
   }
   return `${invite}
     ${list.length
-      ? `<div class="stack" style="margin-top:14px">${list.map(r => reviewCard(r, r.id === mineId)).join("")}</div>`
+      ? `<div class="stack mt-14">${list.map(r => reviewCard(r, r.id === mineId)).join("")}</div>`
       : `<p class="empty">No reviews yet. Be the first to review this product.</p>`}`;
 }
 
@@ -214,7 +214,7 @@ function accountSide(active) {
   return `<nav class="side" aria-label="Account">
     <span class="side-title">My Account</span>
     ${items.map(([h, t]) => `<a href="${h}" class="${active === t ? "active" : ""}">${t}</a>`).join("")}
-    <button class="btn-link" data-logout style="text-align:left">Log out</button></nav>`;
+    <button class="btn-link text-left" data-logout>Log out</button></nav>`;
 }
 // how many products need restocking; refreshed whenever an admin page loads
 let alertCount = 0;
@@ -243,8 +243,8 @@ const timeline = (status, o) => status === CANCELLED
       <strong>This order was cancelled.</strong>
       ${o && o.cancelled ? `<span class="small"> ${esc(fmtDate(o.cancelled))}</span>` : ""}
       ${o && o.cancel_reason
-        ? `<div class="small" style="margin-top:4px">Reason: ${esc(o.cancel_reason)}</div>` : ""}
-      <div class="small muted" style="margin-top:4px">The items went back into stock.
+        ? `<div class="small mt-4">Reason: ${esc(o.cancel_reason)}</div>` : ""}
+      <div class="small muted mt-4">The items went back into stock.
         Nothing is owed — this order was Cash on Delivery.</div>
     </div>`
   : `<ul class="timeline">${STATUSES.map((s, i) =>
@@ -260,14 +260,14 @@ const canCancel = o => o.status !== CANCELLED && (store.isAdmin
 // A small inline panel rather than window.confirm(), so there is room for the
 // optional reason and so it looks like the rest of the site.
 function cancelPanel(id, note) {
-  return `<div class="panel" style="margin-top:16px">
-    <h2 style="font-size:1rem">Cancel this order</h2>
+  return `<div class="panel mt-16">
+    <h2 class="h-sm">Cancel this order</h2>
     <p class="small muted">${esc(note)}</p>
     <form id="cancelForm">
       <label for="cxReason">Reason <span class="muted small">(optional)</span></label>
       <input id="cxReason" name="reason" maxlength="200"
         placeholder="Changed my mind" autocomplete="off">
-      <div class="row" style="margin-top:10px">
+      <div class="row mt-10">
         <button class="btn-bad" id="cxGo">Cancel order</button>
         <a class="btn-ghost btn-sm" href="#/orders/${id}">Keep it</a>
       </div>
@@ -310,7 +310,7 @@ pages[""] = async () => {
   const offers = await api("/offers").catch(() => []);
   view.innerHTML = `
     <section class="hero">
-      <p class="small" style="letter-spacing:.14em">FEATURED COLLECTION</p>
+      <p class="small tracked">FEATURED COLLECTION</p>
       <h1>Everyday care, made simple</h1>
       <p>Skincare, make-up and body care picked for daily use — honest formulas, fair prices.</p>
       <p><a class="cta" href="#/shop">Shop Now</a></p>
@@ -318,7 +318,7 @@ pages[""] = async () => {
     ${offers.length ? `<p>${offers.map(o =>
       `<span class="tag">${esc(o.code)} — ${o.percent}% off${o.min_total ? ` above ${money(o.min_total)}` : ""}</span>`).join("")}</p>` : ""}
     <h2>Shop by Category</h2>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:28px">
+    <div class="grid grid-170 mb-28">
       ${CATS.map(c => `<a class="card center" href="#/shop/${encodeURIComponent(c)}">${c}</a>`).join("")}
     </div>
     <h2>Featured Products</h2>
@@ -330,7 +330,7 @@ pages.categories = async () => {
   view.innerHTML = `<p class="crumb"><a href="#/">Home</a> / Categories</p><h1>Categories</h1>` +
     CATS.map(c => {
       const list = items.filter(p => p.category === c).slice(0, 4);
-      return `<section style="margin-bottom:30px">
+      return `<section class="mb-30">
         <div class="shop-head"><h2>${c}</h2>
           <a href="#/shop/${encodeURIComponent(c)}">View all ${c} &rarr;</a></div>
         ${productGrid(list)}</section>`;
@@ -341,7 +341,7 @@ pages.offers = async () => {
   const offers = await api("/offers");
   view.innerHTML = `<p class="crumb"><a href="#/">Home</a> / Offers</p>
     <h1>Offers</h1>
-    ${offers.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr))">
+    ${offers.length ? `<div class="grid grid-230">
       ${offers.map(o => `<div class="card">
         <h3>${o.percent}% off</h3>
         <p class="muted small">${esc(o.title || "Use this code at checkout")}</p>
@@ -349,7 +349,7 @@ pages.offers = async () => {
         <p class="small muted">${o.min_total ? `On orders above ${money(o.min_total)}` : "On any order"}</p>
       </div>`).join("")}</div>`
       : `<p class="empty">No offers running right now.</p>`}
-    <p class="note" style="margin-top:20px">Enter the code in your cart to apply the discount.
+    <p class="note mt-20">Enter the code in your cart to apply the discount.
       Delivery is free on orders above INR 999.</p>`;
 };
 
@@ -368,8 +368,8 @@ pages.shop = async (cat) => {
           </select></details>
         <details open><summary>Price range</summary>
           <div class="row">
-            <input id="fMin" type="number" min="0" placeholder="Min" value="${f.min_price || ""}" style="width:46%">
-            <input id="fMax" type="number" min="0" placeholder="Max" value="${f.max_price || ""}" style="width:46%">
+            <input id="fMin" type="number" min="0" placeholder="Min" value="${f.min_price || ""}" class="w-46">
+            <input id="fMax" type="number" min="0" placeholder="Max" value="${f.max_price || ""}" class="w-46">
           </div></details>
         <details open><summary>Product type</summary>
           <label for="fSort" class="small">Sort order</label>
@@ -385,12 +385,12 @@ pages.shop = async (cat) => {
             <option value="in" ${f.availability === "in" ? "selected" : ""}>In stock</option>
             <option value="out" ${f.availability === "out" ? "selected" : ""}>Out of stock</option>
           </select></details>
-        <p style="margin-top:14px"><button class="btn-ghost btn-sm" id="fClear">Clear filters</button></p>
+        <p class="mt-14"><button class="btn-ghost btn-sm" id="fClear">Clear filters</button></p>
       </aside>
       <section>
         <div class="shop-head">
-          <h1 style="margin:0">${f.category || "All Products"}</h1>
-          <input id="fQ" type="search" placeholder="Search products" value="${esc(f.q)}" style="max-width:260px">
+          <h1 class="m-0">${f.category || "All Products"}</h1>
+          <input id="fQ" type="search" placeholder="Search products" value="${esc(f.q)}" class="mw-260">
         </div>
         <p class="muted small" id="count">Loading…</p>
         <div id="list"></div>
@@ -432,7 +432,7 @@ pages.product = async (id) => {
       <div class="gallery">
         <div class="main" id="mainImg">${p.image
           ? `<img src="${esc(p.image)}" alt="${esc(p.name)}">`
-          : `<div class="center muted" style="padding:40%">MAIN PRODUCT IMAGE</div>`}</div>
+          : `<div class="center muted img-placeholder">MAIN PRODUCT IMAGE</div>`}</div>
         ${imgs.length ? `<div class="strip">${imgs.map((src, i) =>
           `<button data-img="${esc(src)}" aria-current="${i === 0}">
             <img src="${esc(src)}" alt="View ${i + 1} of ${esc(p.name)}"></button>`).join("")}</div>` : ""}
@@ -443,11 +443,11 @@ pages.product = async (id) => {
           ? `${stars(p.rating)} <strong>${score(p.rating)}</strong>
              <button class="btn-link small" id="toReviews">${p.reviews} review${p.reviews === 1 ? "" : "s"}</button>`
           : `<span class="muted small">No reviews yet</span>`}</p>
-        <p class="price" style="font-size:1.7rem">${money(p.price)}</p>
+        <p class="price price-lg">${money(p.price)}</p>
         <p class="${stockClass(p.stock)}">Availability: ${stockText(p.stock)}</p>
-        <h2 style="font-size:1rem;margin-top:18px">Product description</h2>
+        <h2 class="h-sm mt-18">Product description</h2>
         <p class="muted">${esc(p.description || "No description yet.")}</p>
-        <div class="row" style="margin:18px 0">
+        <div class="row my-18">
           <span class="qty">
             <button data-step="-1" aria-label="Decrease quantity">&minus;</button>
             <input id="qty" type="number" value="1" min="1" max="20" aria-label="Quantity">
@@ -462,11 +462,11 @@ pages.product = async (id) => {
         </div>
       </div>
     </div>
-    <section id="reviewsBox" style="margin-top:36px">
+    <section id="reviewsBox" class="mt-36">
       <h2>Customer Reviews</h2>
       ${reviewsBlock(p)}
     </section>
-    <h2 style="margin-top:36px">Related Products</h2>
+    <h2 class="mt-36">Related Products</h2>
     ${productGrid(p.related || [])}`;
 
   const qty = $("#qty");
@@ -543,7 +543,7 @@ pages.cart = async () => {
     <div class="checkout">
       <div>
         <section class="panel">
-          <h2 style="font-size:.82rem;letter-spacing:.08em;text-transform:uppercase" class="muted">Cart items</h2>
+          <h2 class="muted eyebrow">Cart items</h2>
           ${lines.map(p => `<div class="line">
             ${thumb(p)}
             <div>
@@ -551,18 +551,18 @@ pages.cart = async () => {
               <div class="small muted">${money(p.price)} each</div>
               <button class="btn-link small" data-remove="${p.id}">Remove</button>
             </div>
-            <div style="text-align:right">
+            <div class="text-right">
               <span class="qty">
                 <button data-dec="${p.id}" aria-label="Decrease">&minus;</button>
                 <input value="${cart[p.id]}" data-qty="${p.id}" type="number" min="1" max="20" aria-label="Quantity of ${esc(p.name)}">
                 <button data-inc="${p.id}" aria-label="Increase">+</button>
               </span>
-              <div style="margin-top:6px"><strong>${money(p.price * cart[p.id])}</strong></div>
+              <div class="mt-6"><strong>${money(p.price * cart[p.id])}</strong></div>
             </div></div>`).join("")}
         </section>
 
-        <section class="panel" style="margin-top:18px">
-          <h2 style="font-size:.82rem;letter-spacing:.08em;text-transform:uppercase" class="muted">Delivery details</h2>
+        <section class="panel mt-18">
+          <h2 class="muted eyebrow">Delivery details</h2>
           ${!loggedIn() ? `<p class="note">You need an account to place an order.
             <a href="#/login">Log in or register</a>.</p>` : ""}
           ${addresses.length ? `<label for="addrPick">Use a saved address</label>
@@ -593,9 +593,9 @@ pages.cart = async () => {
       </div>
 
       <aside class="panel summary">
-        <h2 style="font-size:.82rem;letter-spacing:.08em;text-transform:uppercase" class="muted">Order summary</h2>
-        <div class="row" style="margin-bottom:10px">
-          <input id="coupon" placeholder="Coupon code" style="flex:1" maxlength="20">
+        <h2 class="muted eyebrow">Order summary</h2>
+        <div class="row mb-10">
+          <input id="coupon" placeholder="Coupon code" class="flex-1" maxlength="20">
           <button class="btn-ghost btn-sm" id="applyBtn">Apply</button>
         </div>
         <div id="couponMsg" class="small"></div>
@@ -603,7 +603,7 @@ pages.cart = async () => {
         <div class="sum-row"><span>Discount</span><span id="sDisc">${money(0)}</span></div>
         <div class="sum-row"><span>Delivery</span><span id="sDel"></span></div>
         <div class="sum-total"><span>Total</span><span id="sTotal"></span></div>
-        <p class="small muted" style="margin-top:10px">Free delivery on orders above INR 999.</p>
+        <p class="small muted mt-10">Free delivery on orders above INR 999.</p>
       </aside>
     </div>`;
 
@@ -698,8 +698,8 @@ pages.account = async () => {
         <button>Save changes</button>
       </form>
     </div>
-    <div class="panel form-narrow" style="margin-top:18px">
-      <h2 style="font-size:1rem">Change password</h2>
+    <div class="panel form-narrow mt-18">
+      <h2 class="h-sm">Change password</h2>
       <form id="pwForm">
         <label for="cur">Current password</label>
         <input id="cur" name="current" type="password" minlength="8" required autocomplete="current-password">
@@ -727,16 +727,16 @@ pages.addresses = async () => {
   const list = await api("/addresses");
   view.innerHTML = `<div class="with-side">${accountSide("Addresses")}<section>
     <h1>Addresses</h1>
-    ${list.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+    ${list.length ? `<div class="grid grid-240">
       ${list.map(a => `<div class="card">
         <span class="pill">${esc(a.label)}</span>
-        <p style="margin:8px 0 2px"><strong>${esc(a.name)}</strong><br>
+        <p class="addr-name"><strong>${esc(a.name)}</strong><br>
         <span class="small muted">${esc(a.phone)}</span></p>
         <p class="small">${esc([a.line, a.city, a.pincode].filter(Boolean).join(", "))}</p>
         <button class="btn-link small" data-del-addr="${a.id}">Delete</button>
       </div>`).join("")}</div>` : `<p class="empty">No saved addresses yet.</p>`}
-    <div class="panel form-narrow" style="margin-top:20px">
-      <h2 style="font-size:1rem">Add an address</h2>
+    <div class="panel form-narrow mt-20">
+      <h2 class="h-sm">Add an address</h2>
       <form id="addrForm">
         <div class="form-grid">
           <div><label for="aLabel">Label</label><input id="aLabel" name="label" value="Home" maxlength="30"></div>
@@ -793,8 +793,8 @@ pages.orders = async (id) => {
         <div class="sum-row"><span>Delivery</span><span>${o.delivery ? money(o.delivery) : "Free"}</span></div>
         <div class="sum-total"><span>Total</span><span>${money(o.total)}</span></div>
       </div>
-      <div class="panel" style="margin-top:16px">
-        <h2 style="font-size:1rem">Delivery address</h2>
+      <div class="panel mt-16">
+        <h2 class="h-sm">Delivery address</h2>
         <p class="small">${esc(o.name)}<br>${esc(o.phone)}<br>${esc(o.address)}</p>
       </div>
       ${canCancel(o)
@@ -804,7 +804,7 @@ pages.orders = async (id) => {
             : "You can cancel while the order still says Placed. "
               + "Once we confirm it, message us and we will sort it out.")
         : o.status === CANCELLED ? ""
-        : `<p class="small muted" style="margin-top:16px">This order is already
+        : `<p class="small muted mt-16">This order is already
              ${esc(o.status.toLowerCase())}, so it can no longer be cancelled here.
              ${store.isAdmin ? "" : `<a href="#/help">Contact us</a> and we will help.`}</p>`}
     </section></div>`;
@@ -814,7 +814,7 @@ pages.orders = async (id) => {
   const list = await api("/orders");
   view.innerHTML = `<div class="with-side">${accountSide("My Orders")}<section>
     <h1>Order History</h1>
-    ${list.length ? `<div class="scroll panel" style="padding:0">
+    ${list.length ? `<div class="scroll panel flush">
       <table><thead><tr><th>Order ID</th><th>Date</th><th>Total</th><th>Status</th><th></th></tr></thead>
       <tbody>${list.map(o => `<tr>
         <td><a href="#/orders/${o.id}">#GLW-${o.id}</a></td>
@@ -842,7 +842,7 @@ pages.login = async () => {
           <button name="action" value="login">Log in</button>
           <button class="btn-ghost" name="action" value="register">Register</button>
         </div>
-        <p class="small" style="margin-top:12px"><a href="#/forgot">Forgot your password?</a></p>
+        <p class="small mt-12"><a href="#/forgot">Forgot your password?</a></p>
       </form>
     </div>`;
   $("#authForm").addEventListener("submit", async e => {
@@ -874,7 +874,7 @@ pages.forgot = async () => {
       <form id="forgotForm">
         <label for="fgEmail">Email</label>
         <input id="fgEmail" name="email" type="email" required autocomplete="email">
-        <div class="row" style="margin-top:12px">
+        <div class="row mt-12">
           <button>Send reset link</button>
           <a class="small" href="#/login">Back to log in</a>
         </div>
@@ -938,14 +938,14 @@ pages.reset = async (resetToken) => {
 pages.help = async () => {
   view.innerHTML = `<p class="crumb"><a href="#/">Home</a> / Help</p>
     <h1>Help &amp; Policies</h1>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
-      <div class="card"><h2 style="font-size:1rem">Shipping</h2>
+    <div class="grid grid-240">
+      <div class="card"><h2 class="h-sm">Shipping</h2>
         <p class="small muted">Orders are packed within 24 hours. Delivery is free above INR 999, otherwise INR 49.</p></div>
-      <div class="card"><h2 style="font-size:1rem">Returns</h2>
+      <div class="card"><h2 class="h-sm">Returns</h2>
         <p class="small muted">Unopened items can be returned within 7 days of delivery.</p></div>
-      <div class="card"><h2 style="font-size:1rem">Contact</h2>
+      <div class="card"><h2 class="h-sm">Contact</h2>
         <p class="small muted">Write to care@glowora.example — we reply within one working day.</p></div>
-      <div class="card"><h2 style="font-size:1rem">Privacy</h2>
+      <div class="card"><h2 class="h-sm">Privacy</h2>
         <p class="small muted">We store only what is needed to deliver your order. Passwords are hashed.</p></div>
     </div>`;
 };
@@ -1003,7 +1003,7 @@ function cancellationPanel(d) {
           <div class="small muted">back in stock</div></div>
       </div>`).join("")}
       ${d.cancelled > list.length
-        ? `<p class="small muted" style="margin:10px 0 0">Showing the latest
+        ? `<p class="small muted caption">Showing the latest
              ${list.length} of ${d.cancelled}.
              <a href="#/admin/orders">See all orders &rarr;</a></p>`
         : ""}
@@ -1025,14 +1025,14 @@ async function adminDashboard() {
       cancelled orders.</p>` : ""}
     ${cancellationPanel(d)}
     <h2>Recent Orders</h2>
-    ${d.orders.length ? `<div class="scroll panel" style="padding:0"><table>
+    ${d.orders.length ? `<div class="scroll panel flush"><table>
       <thead><tr><th>Order / Customer</th><th>Date</th><th>Total</th><th>Status</th></tr></thead>
       <tbody>${d.orders.map(o => `<tr>
         <td><a href="#/orders/${o.id}">#GLW-${o.id}</a><div class="small muted">${esc(o.name || "Customer")}</div></td>
         <td>${fmtDate(o.created)}</td><td>${money(o.total)}</td>
         <td>${statusCell(o)}</td>
       </tr>`).join("")}</tbody></table></div>` : `<p class="empty">No orders yet.</p>`}
-    <p style="margin-top:18px"><a href="#/admin/reports">View the sales report &rarr;</a></p>
+    <p class="mt-18"><a href="#/admin/reports">View the sales report &rarr;</a></p>
   </section></div>`;
   bindStatus();
 }
@@ -1066,7 +1066,7 @@ async function adminOrders() {
   const d = await api("/admin/dashboard");
   view.innerHTML = `<div class="with-side">${adminSide("Orders")}<section>
     <h1>Orders</h1>
-    ${d.orders.length ? `<div class="scroll panel" style="padding:0"><table>
+    ${d.orders.length ? `<div class="scroll panel flush"><table>
       <thead><tr><th>Order</th><th>Customer</th><th>Date</th><th>Items</th><th>Total</th><th>Status</th></tr></thead>
       <tbody>${d.orders.map(o => `<tr>
         <td><a href="#/orders/${o.id}">#GLW-${o.id}</a></td>
@@ -1084,7 +1084,7 @@ async function adminCustomers() {
   const list = await api("/admin/customers");
   view.innerHTML = `<div class="with-side">${adminSide("Customers")}<section>
     <h1>Customers</h1>
-    ${list.length ? `<div class="scroll panel" style="padding:0"><table>
+    ${list.length ? `<div class="scroll panel flush"><table>
       <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Orders</th><th>Spent</th><th>Joined</th></tr></thead>
       <tbody>${list.map(c => `<tr>
         <td>${esc(c.name)}</td>
@@ -1105,12 +1105,12 @@ async function adminAlerts() {
     ${d.total
       ? `<p class="muted small">${d.out_of_stock} out of stock · ${d.low} running low.
            Most urgent first.</p>
-         <div class="scroll panel" style="padding:0"><table>
+         <div class="scroll panel flush"><table>
            <thead><tr><th>Product</th><th>Category</th><th>Stock</th>
              <th>Alert below</th><th>Status</th><th></th></tr></thead>
            <tbody>${d.items.map(p => `<tr>
-             <td><div class="row" style="gap:10px;flex-wrap:nowrap">
-               <span style="width:40px;flex:0 0 40px">${thumb(p)}</span>
+             <td><div class="row row-tight">
+               <span class="thumb-cell">${thumb(p)}</span>
                <span>${esc(p.name)}</span></div></td>
              <td class="small">${esc(p.category)}</td>
              <td><strong>${p.stock}</strong></td>
@@ -1120,7 +1120,7 @@ async function adminAlerts() {
              <td><a class="small" href="#/admin/products">Restock &rarr;</a></td>
            </tr>`).join("")}</tbody></table></div>`
       : `<p class="empty">Every product is above its alert level. Nothing to restock.</p>`}
-    <p class="small muted" style="margin-top:16px">
+    <p class="small muted mt-16">
       Every admin is emailed the moment a product first drops to zero or below its
       level — once per product, not on every order. Restocking it above the level
       arms the warning again.</p>
@@ -1140,14 +1140,14 @@ async function adminReviews() {
     <p class="muted small">${list.length
       ? `${list.length} review${list.length === 1 ? "" : "s"} · ${avg} stars on average`
       : "Nothing to moderate yet."}</p>
-    ${list.length ? `<div class="scroll panel" style="padding:0"><table>
+    ${list.length ? `<div class="scroll panel flush"><table>
       <thead><tr><th>Product</th><th>Rating</th><th>Review</th><th>Customer</th><th>Date</th><th></th></tr></thead>
       <tbody>${list.map(r => `<tr>
         <td class="small">${esc(r.product)}</td>
-        <td class="small" style="white-space:nowrap">${stars(r.rating)}</td>
+        <td class="small nowrap">${stars(r.rating)}</td>
         <td class="small">${r.body ? esc(r.body) : `<span class="muted">No comment</span>`}</td>
         <td class="small">${esc(r.name)}<br><span class="muted">${esc(r.email)}</span></td>
-        <td class="small" style="white-space:nowrap">${fmtDate(r.created)}</td>
+        <td class="small nowrap">${fmtDate(r.created)}</td>
         <td><button class="btn-link small" data-drop="${r.id}">Delete</button></td>
       </tr>`).join("")}</tbody></table></div>`
       : `<p class="empty">No reviews have been written yet.</p>`}
@@ -1173,22 +1173,27 @@ async function adminReports() {
     <div class="panel">
       ${r.points.length ? `<div class="chart">${r.points.map(p => `
         <div class="bar" title="${p.day}: ${money(p.sales)} from ${p.orders} order(s)">
-          <i style="height:${Math.round(p.sales / max * 100)}%"></i>
+          <i data-height="${Math.round(p.sales / max * 100)}"></i>
           <span>${p.day.slice(5)}</span></div>`).join("")}</div>`
         : `<p class="empty">No sales in this period yet.</p>`}
     </div>
-    ${r.points.length ? `<div class="scroll panel" style="padding:0;margin-top:18px"><table>
+    ${r.points.length ? `<div class="scroll panel flush mt-18"><table>
       <thead><tr><th>Date</th><th>Orders</th><th>Sales</th></tr></thead>
       <tbody>${r.points.map(p => `<tr><td>${p.day}</td><td>${p.orders}</td><td>${money(p.sales)}</td></tr>`).join("")}
       </tbody></table></div>` : ""}
   </section></div>`;
+    // A bar's height is data, not design, so it cannot live in style.css. It
+    // is set here rather than written as a style="..." attribute, because the
+    // policy in deploy/nginx.conf refuses those: assigning through el.style is
+    // not an inline style as far as CSP is concerned, so the bars still draw.
+    $$("[data-height]").forEach(i => { i.style.height = i.dataset.height + "%"; });
 }
 
 async function adminOffers() {
   const list = await api("/admin/offers");
   view.innerHTML = `<div class="with-side">${adminSide("Offers")}<section>
     <h1>Offers</h1>
-    ${list.length ? `<div class="scroll panel" style="padding:0"><table>
+    ${list.length ? `<div class="scroll panel flush"><table>
       <thead><tr><th>Code</th><th>Title</th><th>Percent</th><th>Min total</th><th>Status</th><th></th></tr></thead>
       <tbody>${list.map(o => `<tr>
         <td><strong>${esc(o.code)}</strong></td><td class="small">${esc(o.title)}</td>
@@ -1196,8 +1201,8 @@ async function adminOffers() {
         <td><span class="pill ${o.active ? "ok" : "bad"}">${o.active ? "Active" : "Off"}</span></td>
         <td><button class="btn-link small" data-del-offer="${o.id}">Delete</button></td></tr>`).join("")}
       </tbody></table></div>` : `<p class="empty">No offers yet.</p>`}
-    <div class="panel form-narrow" style="margin-top:20px">
-      <h2 style="font-size:1rem">Add an offer</h2>
+    <div class="panel form-narrow mt-20">
+      <h2 class="h-sm">Add an offer</h2>
       <form id="offerForm">
         <label for="oCode">Code</label><input id="oCode" name="code" placeholder="GLOW10" required minlength="3" maxlength="20">
         <label for="oTitle">Title</label><input id="oTitle" name="title" maxlength="80" placeholder="10% off your order">
@@ -1229,18 +1234,18 @@ async function adminProducts() {
   if (cat) qs.set("category", cat);
   const list = await api("/admin/products?" + qs);
   view.innerHTML = `<div class="with-side">${adminSide("Products")}<section>
-    <div class="shop-head"><h1 style="margin:0">Products</h1>
+    <div class="shop-head"><h1 class="m-0">Products</h1>
       <button id="newBtn" class="btn-ghost btn-sm">+ Add Product</button></div>
-    <div class="row" style="margin-bottom:14px">
-      <input id="apQ" placeholder="Search products" value="${esc(q)}" style="max-width:240px">
-      <select id="apCat" style="max-width:200px"><option value="">All categories</option>
+    <div class="row mb-14">
+      <input id="apQ" placeholder="Search products" value="${esc(q)}" class="mw-240">
+      <select id="apCat" class="mw-200"><option value="">All categories</option>
         ${CATS.map(c => `<option ${c === cat ? "selected" : ""}>${c}</option>`).join("")}</select>
     </div>
-    ${list.length ? `<div class="scroll panel" style="padding:0"><table>
+    ${list.length ? `<div class="scroll panel flush"><table>
       <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock / Status</th><th></th></tr></thead>
       <tbody>${list.map(p => `<tr>
-        <td><div class="row" style="gap:10px;flex-wrap:nowrap">
-          <span style="width:40px;flex:0 0 40px">${thumb(p)}</span>
+        <td><div class="row row-tight">
+          <span class="thumb-cell">${thumb(p)}</span>
           <span>${esc(p.name)}</span></div></td>
         <td>${esc(p.category)}</td><td>${money(p.price)}</td>
         <td>${p.stock} /
@@ -1250,8 +1255,8 @@ async function adminProducts() {
           ${p.active ? `<button class="btn-link small" data-hide="${p.id}">Hide</button>` : ""}</td>
       </tr>`).join("")}</tbody></table></div>` : `<p class="empty">No products matched.</p>`}
 
-    <div class="panel" id="formPanel" style="margin-top:20px">
-      <h2 style="font-size:1rem" id="formTitle">Add / Edit Product</h2>
+    <div class="panel mt-20" id="formPanel">
+      <h2 class="h-sm" id="formTitle">Add / Edit Product</h2>
       <form id="prodForm">
         <div class="form-grid">
           <div><label for="fName">Product name</label><input id="fName" name="name" required maxlength="120"></div>
@@ -1269,9 +1274,9 @@ async function adminProducts() {
         <label for="fFile">Product image upload</label>
         <input id="fFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
         <p class="small muted">JPG, PNG, WEBP or GIF, up to 2 MB.</p>
-        <div id="preview" style="max-width:150px"></div>
+        <div id="preview" class="mw-150"></div>
         <input type="hidden" id="fImage" name="image">
-        <div class="row" style="margin-top:12px">
+        <div class="row mt-12">
           <button id="saveBtn">Save Product</button>
           <button type="button" class="btn-ghost" id="resetBtn">Clear</button>
         </div>
@@ -1283,7 +1288,7 @@ async function adminProducts() {
   const form = $("#prodForm");
   const setImage = src => {
     $("#fImage").value = src || "";
-    $("#preview").innerHTML = src ? `<img src="${esc(src)}" alt="Preview" style="border-radius:9px;margin-top:8px">` : "";
+    $("#preview").innerHTML = src ? `<img src="${esc(src)}" alt="Preview" class="preview-img">` : "";
   };
   const reset = () => {
     editing = null; form.reset(); setImage("");

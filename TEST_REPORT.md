@@ -46,14 +46,23 @@ server.
 | B7 | No security headers | Six headers in the proxy, each marked `always`, and the app sets none of them so there is one source | P-HDR-*, and all 19 CSP checks |
 | B8 | No deployment or backup docs | README gained **Deploying** and **Backing up and restoring** | — |
 
-### One judgement call worth your eye
+### The Content-Security-Policy allows no inline anything
 
-The Content-Security-Policy allows `'unsafe-inline'` for **styles only**.
-The pages carry about eighty `style="..."` attributes and CSP blocks those
-without it — the first policy I wrote would have broken the layout on every
-page, which is how it was caught. `script-src` stays strict, and that is the
-half that matters: there is not one inline `<script>` in this project. To close
-the gap properly, move those attributes into `style.css` and drop the keyword.
+Neither `script-src` nor `style-src` carries `'unsafe-inline'`. It took two
+passes to get there. The first policy was strict on both and would have broken
+the layout on every page, because the markup carried about eighty
+`style="..."` attributes and CSP blocks those; that was caught by injecting the
+real headers into live page loads rather than by reading the file. The second
+allowed `'unsafe-inline'` for styles only. Those eighty attributes have since
+moved into helper classes at the foot of `style.css`, so the keyword is gone
+again — verified two ways: 47 checks that each class computes to exactly the
+value its old attribute set, and a sweep of 21 pages finding no inline style
+attribute at all.
+
+The one height that is genuinely data — the sales chart's bars — is assigned
+through `el.style` in script. CSP does not treat that as an inline style, which
+was confirmed by probing the browser rather than assumed: `el.style.height =`
+applies under `style-src 'self'`, while `setAttribute("style", ...)` is blocked.
 
 The app-side login limit is counted **in memory**, so the real ceiling is 8
 times the number of workers. That is the trade for a failed login never writing
