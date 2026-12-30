@@ -1,8 +1,11 @@
-fastapi
-uvicorn[standard]
-sqlalchemy>=2
-psycopg[binary]
-pydantic[email]>=2
-PyJWT
-python-dotenv
-python-multipart
+# Pinned to the versions this project was built and tested against, so a fresh
+# install cannot quietly take a new major version. Raise them deliberately:
+# change a line, reinstall, run the test suites, commit the new number.
+fastapi==0.170.1
+uvicorn[standard]==0.58.0
+sqlalchemy==2.1.10
+psycopg[binary]==3.3.11
+pydantic[email]==2.14.4
+PyJWT==2.15.1
+python-dotenv==1.2.5
+python-multipart==0.0.37
