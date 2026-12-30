@@ -14,6 +14,9 @@ FastAPI + PostgreSQL + SQLAlchemy + Pydantic + JWT on the back.
 5. `.\run.ps1` on Windows, or `uvicorn app.main:app --reload`.
    Open <http://localhost:8000>.
 
+That is the development setup, and `--reload` belongs to it. Putting this on a
+real server takes two more things — see [Deploying](#deploying).
+
 Run both commands from this folder: the app serves `static/` by relative path.
 
 **Admin:** register on the site, then `python seed.py you@mail.com` and log in again.
@@ -169,6 +172,86 @@ Every product carries `rating` (a one-decimal average, or `null`) and `reviews` 
   which only affects dates shown on screen.
 - **Uploads** accept JPG/PNG/WEBP/GIF up to 2 MB, are renamed randomly and land in
   `static/uploads/`.
+
+## Deploying
+
+The laptop setup above is not a deployment. Two things differ: `APP_ENV`, and
+what sits in front of the app.
+
+`APP_ENV` defaults to `development`. Set it to `production` and the app
+closes `/docs`, `/redoc` and `/openapi.json`, and **refuses to start** while any
+account looks like a development one (`@test.com`, `@example.com`,
+`admin@admin.com`). That last check is deliberate: a convenient admin left over
+from building is an open door once the site is public, and a check that stops
+the process is worth more than a line in a checklist.
+
+Files for this live in `deploy/`.
+
+1. **A real admin, before anything else.** Register on the site with your own
+   address, then `python seed.py you@your-domain.com` to make it an admin. Now
+   delete the development accounts: production will not start until they are
+   gone.
+2. **Install.** Put the project in `/srv/glowora`, create the venv, and
+   `pip install -r requirements.txt`. The versions there are pinned to what the
+   tests were run against; raise them on purpose, not by accident.
+3. **Environment.** Write `/srv/glowora/.env` with `APP_ENV=production`, a fresh
+   32-character `SECRET_KEY`, `DATABASE_URL`, `APP_URL` (used in emails), and the
+   SMTP settings. `chown root:glowora .env && chmod 640 .env` — the app only
+   needs to read it. A new `SECRET_KEY` signs everyone out, which is the right
+   move if it was ever exposed.
+4. **The app.** `deploy/glowora.service` runs `start-production.sh` under
+   systemd as an unprivileged user, with write access to nothing but
+   `static/uploads`. It binds `127.0.0.1:8000` only, so nothing reaches it except
+   through the proxy. No `--reload`: that file watcher is for development.
+5. **The proxy.** `deploy/nginx.conf` terminates TLS and carries every security
+   header — HSTS, CSP, `X-Frame-Options`, `X-Content-Type-Options`,
+   `Referrer-Policy`, `Permissions-Policy` — plus a per-IP rate limit on
+   `/api/login` and `/api/forgot-password`. Edit the two `server_name` lines and
+   the certificate paths, then `nginx -t` before reloading. Get the certificate
+   with certbot; the HTTP block keeps the renewal path open.
+6. **Check it.** From another machine: `curl -I https://your-domain` should show
+   the headers, `https://your-domain/docs` should be 404, and plain `http://`
+   should redirect.
+
+**Signing in is limited in two places.** The app allows 8 failed attempts per
+email per 15 minutes, counted in memory — so the true ceiling is that times the
+number of workers, which is the trade for a failed login never touching the
+database. nginx adds a per-IP limit, which is what catches one address spraying
+many accounts. Behind more than one machine, move the app-side count into Redis.
+
+## Backing up and restoring
+
+Take a backup before every deployment and before any schema change. `-Fc` is
+PostgreSQL's own compressed format, which `pg_restore` can read selectively.
+
+```sh
+# back up
+pg_dump -h localhost -U glowora -d glowora -Fc -f glowora-$(date +%Y%m%d-%H%M%S).dump
+
+# check it is readable, and see what is in it, before trusting it
+pg_restore --list glowora-20261230-161044.dump
+```
+
+A dump you have never restored is a hope, not a backup. Restore it into a
+scratch database and look:
+
+```sh
+createdb -h localhost -U postgres glowora_restore_test
+pg_restore -h localhost -U postgres -d glowora_restore_test glowora-20261230-161044.dump
+psql -h localhost -U postgres -d glowora_restore_test -c "select count(*) from orders"
+dropdb -h localhost -U postgres glowora_restore_test
+```
+
+To put one table or one row back without touching the rest, extract it first
+and read it before running anything:
+
+```sh
+pg_restore --data-only --table=wishlist -f wishlist.sql glowora-20261230-161044.dump
+```
+
+To restore over a live database, stop the app first, or `pg_restore` will fight
+open connections: `systemctl stop glowora`, restore with `--clean --if-exists`,
+then start it again.
 
 ## Database driver
 

@@ -39,7 +39,48 @@ CATEGORIES = ["Skincare", "Makeup", "Haircare", "Body Care"]
 
 Base.metadata.create_all(engine)
 migrate()  # adds columns that arrived after the tables were first created
-app = FastAPI(title="Glowora API", version="1.0")
+
+# ---------- which kind of machine is this ----------
+# Everything that is fine on a laptop and wrong on a real server hangs off this
+# one setting, so there is a single thing to get right when deploying.
+APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+IS_PRODUCTION = APP_ENV == "production"
+if APP_ENV not in {"development", "production"}:
+    raise RuntimeError(
+        f'APP_ENV must be "development" or "production", not "{APP_ENV}"')
+
+
+def refuse_test_accounts():
+    """In production, refuse to start while a test account can still log in.
+
+    This is the mistake worth making impossible rather than remembering: a
+    convenient admin from development is an open door once the site is public.
+    Emails are checked, not passwords, because hashing every candidate at
+    start-up would cost seconds and still miss a weak password nobody listed.
+    """
+    marks = ("@test.com", "@example.com", "@example.org", "@localhost")
+    with Session() as db:
+        found = sorted(
+            u.email for u in db.scalars(select(User))
+            if u.email.endswith(marks) or u.email in {"admin@admin.com", "admin@glowora.com"})
+    if found:
+        raise RuntimeError(
+            "APP_ENV=production, but these look like development accounts and can "
+            "still log in: " + ", ".join(found) + ". Remove them, or move the real "
+            "admin across first:  python seed.py you@your-domain.com")
+
+
+if IS_PRODUCTION:
+    refuse_test_accounts()
+
+# The API's own documentation lists every route, admin ones included. That is a
+# map worth having while building and worth not publishing.
+app = FastAPI(
+    title="Glowora API", version="1.0",
+    docs_url=None if IS_PRODUCTION else "/docs",
+    redoc_url=None if IS_PRODUCTION else "/redoc",
+    openapi_url=None if IS_PRODUCTION else "/openapi.json",
+)
 
 
 def get_db():
@@ -409,14 +450,56 @@ def register(d: Register, db=Depends(get_db)):
     return token(u)
 
 
+# ---------- slowing down password guessing ----------
+# Kept in memory on purpose: it costs nothing, needs no table, and a failed
+# login should not write to the database. The cost is that each worker counts
+# on its own, so the real ceiling is this number times the worker count. For a
+# shop this size that is still the difference between thousands of guesses an
+# hour and a handful, and the reverse proxy limits the raw request rate as
+# well. Move this into Redis before running many machines.
+LOGIN_TRIES = 8                                  # per email, per window
+LOGIN_WINDOW = timedelta(minutes=15)
+_failed: dict[str, list[datetime]] = {}
+
+
+def _recent_failures(email):
+    cutoff = datetime.now(timezone.utc) - LOGIN_WINDOW
+    kept = [t for t in _failed.get(email, []) if t > cutoff]
+    if kept:
+        _failed[email] = kept
+    else:
+        _failed.pop(email, None)
+    return kept
+
+
+def locked_out(email):
+    return len(_recent_failures(email)) >= LOGIN_TRIES
+
+
+def note_failure(email):
+    _failed.setdefault(email, []).append(datetime.now(timezone.utc))
+    # one wrong address should not grow the table without end
+    if len(_failed) > 10_000:
+        for stale in [k for k in _failed if not _recent_failures(k)]:
+            _failed.pop(stale, None)
+
+
 @app.post("/api/login")
 def login(d: Login, db=Depends(get_db)):
+    if locked_out(d.email):
+        # The same wording as a wrong password would give away nothing, but a
+        # person locked out of their own account deserves to know why.
+        raise HTTPException(
+            429, "Too many sign-in attempts. Please wait 15 minutes and try again.",
+            headers={"Retry-After": str(int(LOGIN_WINDOW.total_seconds()))})
     u = db.scalar(select(User).where(func.lower(User.email) == d.email))
     # Always hash once, so a missing account takes the same time as a wrong password.
     stored = u.password if u else DUMMY_HASH
     ok = hmac.compare_digest(stored, hashed(d.password, stored.split("$")[0]))
     if not u or not ok:
+        note_failure(d.email)
         raise HTTPException(401, "Wrong email or password")
+    _failed.pop(d.email, None)          # a good password clears the slate
     return token(u)
 
 

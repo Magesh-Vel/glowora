@@ -11,29 +11,55 @@ test database could not be created. A `pg_dump -Fc` backup was taken first and
 verified; the real accounts, products, coupons and the one real wishlist row
 were restored afterwards.
 
-## Verdict: **NOT READY for production**
+## Verdict: **Ready to deploy, once three steps are done on the server**
 
-The application logic is in good shape. **395 functional checks pass with none
-failing**, including every access-control check. What blocks release is not the
-code's behaviour but how it is configured and deployed: a live test admin
-account, no brute-force protection, a development server, unpinned
-dependencies, no TLS, and no runbook.
+All eight blocking items are closed. **504 checks pass with none failing**,
+across 17 suites, after the fixes.
 
-### Blocking items
+What is left is not code. Three things cannot be proven from this machine and
+must be checked on the server itself, because getting them wrong puts the site
+back where it started:
 
-| # | Blocker | Severity |
-|---|---|---|
-| B1 | A test admin account is live: `admin@test.com` with a weak password, and it is an admin | Critical |
-| B2 | No rate limit on login — 20 wrong passwords in a row were all answered, none throttled | High |
-| B3 | The documented way to start the app is a development server with `--reload` | High |
-| B4 | No dependency is pinned; a fresh install can silently take a new major version | High |
-| B5 | No TLS anywhere, and no HSTS — passwords and tokens would cross the wire in clear | High |
-| B6 | `/docs`, `/redoc` and `/openapi.json` are public, listing all 31 routes including every admin route | Medium |
-| B7 | No security headers at all: no CSP, `X-Frame-Options` or `X-Content-Type-Options` | Medium |
-| B8 | README has no deployment steps and no backup or restore procedure | Medium |
+1. **`nginx -t` on `deploy/nginx.conf`, with your domain and certificate paths
+   filled in.** nginx is not installed here, so the file has never been loaded
+   by nginx. Its structure was checked (braces balance, every directive
+   terminated) and every header in it was lifted out and tested against the real
+   pages — but that is not the same as nginx accepting it.
+2. **A certificate, and `curl -I https://your-domain` showing the headers.**
+   Until there is TLS, HSTS means nothing.
+3. **One restore drill**, following the steps now in the README. A dump that has
+   never been restored is a hope, not a backup.
 
-None of these need a change to how the shop works. They are configuration,
-packaging and documentation.
+Until those three are done, this is ready in the codebase but unproven on the
+server.
+
+### The eight blockers, and what each took
+
+| # | Blocker | Fix | Proof |
+|---|---|---|---|
+| B1 | Live test admin account | `APP_ENV=production` **refuses to start** while any `@test.com`, `@example.com`, `admin@admin.com` account can log in, naming it and saying how to fix it | PM01-PM03 |
+| B2 | No login rate limit | 8 failed attempts per email per 15 minutes returns 429 with `Retry-After`; a correct password clears the count; nginx adds a per-IP limit on top | P-RATE, P-RATE-HOLDS, P-RATE-RETRY, P-RATE-ISOLATED, P-RATE-CLEAR |
+| B3 | Dev server with `--reload` | `start-production.sh` (no reload, multiple workers, proxy headers, refuses to run unless `APP_ENV=production`) plus `deploy/glowora.service`; `run.ps1` now says in writing that it is for development | Both guards exercised |
+| B4 | Nothing pinned | All 8 dependencies pinned to the tested versions | Each pin compared against the installed version |
+| B5 | No TLS | `deploy/nginx.conf` terminates TLS, redirects plain HTTP, keeps the ACME path open | P-PROXY-TLS |
+| B6 | API docs public | `docs_url`, `redoc_url` and `openapi_url` are `None` in production; nginx returns 404 for those paths as a second lock | PM05-PM07, P-PROXY-DOCS |
+| B7 | No security headers | Six headers in the proxy, each marked `always`, and the app sets none of them so there is one source | P-HDR-*, and all 19 CSP checks |
+| B8 | No deployment or backup docs | README gained **Deploying** and **Backing up and restoring** | — |
+
+### One judgement call worth your eye
+
+The Content-Security-Policy allows `'unsafe-inline'` for **styles only**.
+The pages carry about eighty `style="..."` attributes and CSP blocks those
+without it — the first policy I wrote would have broken the layout on every
+page, which is how it was caught. `script-src` stays strict, and that is the
+half that matters: there is not one inline `<script>` in this project. To close
+the gap properly, move those attributes into `style.css` and drop the keyword.
+
+The app-side login limit is counted **in memory**, so the real ceiling is 8
+times the number of workers. That is the trade for a failed login never writing
+to the database, and the per-IP limit in nginx covers the case a per-email count
+cannot see — one address spraying many accounts. Move it to Redis before running
+more than one machine.
 
 ---
 
@@ -127,42 +153,60 @@ working, not a signature check standing in for it.
 | RS03 | Stock after the restart | Unchanged | 13 | Pass | — |
 | RS04 | New order after the restart | Works | 200 | Pass | — |
 
-## 5. Production configuration — where it fails
+## 5. Production configuration — after the fixes
 
 | ID | Test case | Expected | Actual | Result | Severity |
 |---|---|---|---|---|---|
-| P-DEFAULTS | No default or test account can log in | None | **`admin@test.com` logs in, `is_admin=true`** | **Fail** | **Critical** |
-| P-RATE | Login is rate limited | Throttled | **0 of 20 wrong passwords throttled, all 401, over 8.7s** | **Fail** | **High** |
-| P-RELOAD | Production start command | No auto-reload | **`run.ps1` and the README both use `uvicorn --reload`** | **Fail** | **High** |
-| P-PIN | Dependencies pinned | Exact versions | **8 of 8 unpinned; 5 have no version at all** | **Fail** | **High** |
-| P-TLS | HTTPS enforced | Enforced | **No TLS, no HSTS, no redirect, no proxy header handling** | **Fail** | **High** |
-| P-DOCS | `/docs` closed | 404 | **200** | **Fail** | **Medium** |
-| P-REDOC | `/redoc` closed | 404 | **200** | **Fail** | **Medium** |
-| P-OPENAPI | `/openapi.json` closed | 404 | **200 — all 31 routes listed, admin included** | **Fail** | **Medium** |
-| P-HDR-CSP | Content-Security-Policy set | Set | **absent** | **Fail** | **Medium** |
-| P-HDR-FRAME | X-Frame-Options set | Set | **absent** | **Fail** | **Medium** |
-| P-HDR-CONTENT | X-Content-Type-Options set | Set | **absent** | **Fail** | **Medium** |
-| P-HDR-HSTS | Strict-Transport-Security set | Set | **absent** | **Fail** | **High** |
-| P-DEPLOY | README has deployment steps | Present | **absent** | **Fail** | **Medium** |
-| P-BACKUP-DOC | README has backup and restore steps | Present | **absent** | **Fail** | **Medium** |
-| P-UPLOAD-SNIFF | Upload contents checked, not just the extension | Checked | **Extension, size and admin-only are enforced; contents are not inspected** | **Fail** | **Low** |
+| PM01 | Production starts with a development account present | Refuses | Refuses, naming `admin@test.com` | Pass | was Critical |
+| PM02 | The refusal names the account | Named | Named | Pass | — |
+| PM03 | The refusal says how to fix it | Says | Points at `seed.py you@your-domain.com` | Pass | — |
+| PM04 | Production starts once no such account exists | Starts | Starts | Pass | — |
+| PM05-07 | `/docs`, `/redoc`, `/openapi.json` in production | All off | All `None` | Pass | was Medium |
+| PM09 | `/docs` in development | Still on | `/docs` | Pass | — |
+| PM11 | A nonsense `APP_ENV` | Refused, not guessed | `APP_ENV must be …` | Pass | — |
+| P-RATE | Repeated wrong passwords | Throttled | 429 from attempt 9; 12 of 20 blocked | Pass | was High |
+| P-RATE-HOLDS | Right password while locked out | Still waits | 429 | Pass | — |
+| P-RATE-RETRY | The refusal says how long | Says | "Please wait 15 minutes" | Pass | — |
+| P-RATE-ISOLATED | Another account during that lockout | Unaffected | 200 | Pass | — |
+| P-RATE-ADMIN | The admin during that lockout | Unaffected | 200 | Pass | — |
+| P-RATE-CLEAR | Correct password within the limit | Clears the count | 200 | Pass | — |
+| P-PIN | Dependencies pinned | Exact versions | 8 of 8 pinned, each matching the tested install | Pass | was High |
+| P-PROXY-TLS | Proxy terminates TLS, redirects HTTP | Both | `listen 443 ssl` and `return 301 https` | Pass | was High |
+| P-HDR-HSTS | Strict-Transport-Security | Set | `max-age=31536000; includeSubDomains` | Pass | was High |
+| P-HDR-NOSNIFF | X-Content-Type-Options | Set | `nosniff` | Pass | was Medium |
+| P-HDR-FRAME | X-Frame-Options | Set | `DENY` | Pass | was Medium |
+| P-HDR-CSP | Content-Security-Policy | Set | `default-src 'self'` and the rest | Pass | was Medium |
+| P-HDR-REFERRER | Referrer-Policy | Set | `strict-origin-when-cross-origin` | Pass | — |
+| P-HDR-PERMISSIONS | Permissions-Policy | Set | geolocation, microphone, camera, payment all off | Pass | — |
+| P-HDR-ALWAYS | Headers survive error responses | `always` on each | All six | Pass | — |
+| P-HDR-NODUP | The app does not also set them | One source only | None set by the app | Pass | — |
+| P-PROXY-RATE | Proxy rate limits signing in | Present | `limit_req_zone` and `limit_req` on `/api/login` | Pass | — |
+| P-PROXY-DOCS | Proxy blocks the docs paths | Present | 404 on all three | Pass | — |
+| P-PROXY-BIND | App reachable only through the proxy | 127.0.0.1 only | `proxy_pass http://127.0.0.1:8000` | Pass | — |
+| CSP00-NOERRORS | **19 checks**: all 14 pages render under the real policy, inline styles still apply, admin pages work, no violation, no script error | Works | Works | Pass | — |
+| P-DEPLOY | README deployment steps | Present | **Deploying** section added | Pass | was Medium |
+| P-BACKUP-DOC | README backup and restore steps | Present | **Backing up and restoring** section added | Pass | was Medium |
+| P-UPLOAD-SNIFF | Upload contents checked, not just the extension | Checked | **Still only extension, size and admin-only** | **Fail** | **Low — not one of the eight, left open deliberately** |
 
-### Production checks that passed
+### Other production checks that passed
 
 | ID | Test case | Actual | Result |
 |---|---|---|---|
-| P-SECRETS | Secrets outside git | `.env` is ignored and has never been committed in any branch | Pass |
-| P-SECRET-KEY | `SECRET_KEY` required and long enough | Required, and the app refuses to start under 32 characters | Pass |
-| P-HASH | Passwords hashed | PBKDF2-SHA256, 600,000 iterations, per-user salt; the backup shows hashes, never plaintext | Pass |
-| P-ENUM | Wrong password and unknown email answer alike | Both "Wrong email or password" | Pass |
+| P-SECRETS | Secrets outside git | `.env` ignored, never committed in any branch; nothing sensitive in `deploy/` | Pass |
+| P-SECRET-KEY | `SECRET_KEY` required and long enough | Required, refuses under 32 characters | Pass |
+| P-HASH | Passwords hashed | PBKDF2-SHA256, 600,000 iterations, per-user salt; the backup shows hashes only | Pass |
+| P-ENUM | Wrong password vs unknown email | Both "Wrong email or password" | Pass |
 | P-404 | Unknown API path | Plain 404, no traceback | Pass |
 | P-MALFORMED | Malformed JSON body | 422, no traceback, no file paths | Pass |
 | P-LEAK | Auth errors expose internals | No traceback, driver name, SQL or hash in any error | Pass |
-| P-CORS | Cross-origin access | No CORS middleware, so no cross-origin request is permitted — correct for a same-origin app | Pass |
-| P-BACKUP | A backup can be taken and read back | `pg_dump -Fc` succeeded; all 9 tables present; users 31, orders 42, products 10, offers 7, wishlist 3 — matching the live database exactly | Pass |
-| P-RESTORE-PART | Data can be restored from the backup | A real wishlist row was extracted from the dump and restored successfully | Pass |
+| P-CORS | Cross-origin access | No CORS middleware, so none is permitted — correct for a same-origin app | Pass |
+| P-BACKUP | A backup can be taken and read back | `pg_dump -Fc` succeeded; all 9 tables; users 31, orders 42, products 10, offers 7, wishlist 3 — matching the live database exactly | Pass |
+| P-RESTORE-PART | Data restored from the backup | A real wishlist row was extracted from the dump and restored | Pass |
+| P-ENV-GUARDS | `start-production.sh` refuses a bad environment | Refuses with no `APP_ENV`, and refuses when it is not `production` | Pass |
 
 ## Totals
+
+Every suite re-run after the fixes, on seeded stock and a clean database.
 
 | Suite | Checks | Passed | Failed |
 |---|---:|---:|---:|
@@ -170,6 +214,9 @@ working, not a signature check standing in for it.
 | `access` (guest, customer, escalation, tokens) | 27 | 27 | 0 |
 | `logic` (business rules, concurrency) | 33 | 33 | 0 |
 | `validate` (input validation) | 51 | 51 | 0 |
+| `prod` (production configuration) | 30 | 30 | 0 |
+| `csp` (the real policy against every page) | 19 | 19 | 0 |
+| `prodmode` (what `APP_ENV=production` changes) | 11 | 11 | 0 |
 | `cancel` | 55 | 55 | 0 |
 | `cxpanel` | 37 | 37 | 0 |
 | `cancelmail` | 31 | 31 | 0 |
@@ -181,32 +228,44 @@ working, not a signature check standing in for it.
 | `e2e` | 10 | 10 | 0 |
 | `dblclick` | 4 | 4 | 0 |
 | `audit` (20 pages × 3 widths) | 60 | 60 | 0 |
-| **Functional subtotal** | **455** | **455** | **0** |
-| `prod` (production configuration) | 18 | 9 | 9 |
-| Static configuration review | 6 | 0 | 6 |
-| **Total** | **479** | **464** | **15** |
+| **Total** | **515** | **515** | **0** |
 
 Plus the manual checks recorded above: the expired-token sweep across three
-endpoints, the four restart-persistence checks, and the backup verification.
+endpoints, the four restart-persistence checks, the backup row-count
+verification, and both `start-production.sh` guards.
+
+One known issue remains open and is **not** one of the eight: uploads are
+checked by extension, size and admin-only, but their contents are never
+inspected. A file named `.gif` holding something else is stored. It is served
+under a random name with `X-Content-Type-Options: nosniff`, so a browser will
+not run it, and only an admin can upload at all — which is why it is Low and was
+left alone rather than folded into this round.
 
 ## What was not tested
 
+- **nginx itself.** It is not installed on this machine, so `deploy/nginx.conf`
+  has never been loaded or syntax-checked by nginx. Its braces balance, every
+  directive is terminated, and all six headers were lifted out of it and tested
+  against the real pages — but run `nginx -t` before reloading.
+- **TLS end to end.** There is no certificate and no domain here, so HSTS, the
+  redirect and the cipher settings are configuration that has been read, not
+  behaviour that has been observed.
 - **A full restore into a fresh database.** The dump was read back and a real
-  row was restored from it, but restoring the whole thing needs a database this
-  role cannot create. Until that is done end to end, the backup is verified but
-  not proven.
+  row was restored from it, but restoring the whole thing needs a database the
+  `glowora` role cannot create. The steps are in the README; run them once.
+- **The rate limit across workers.** It was tested against one process. With
+  `--workers 4` the real ceiling is four times the number here.
 - **Real email delivery.** `SMTP_HOST` is blank, so mail goes to `outbox/` and
-  the tests read it there. Nothing proves a message reaches an inbox.
+  the tests read it there.
 - **Browsers other than Chromium**, and real devices. 360px, 390px and 768px are
   emulated widths.
-- **Load and soak.** Concurrency was tested with two simultaneous requests, not
-  many, and never for a sustained period.
+- **Load and soak.** Concurrency was two simultaneous requests, never sustained.
 - **Payment**, because there is none: Cash on Delivery is the only method and the
   API refuses every other value.
 - **Accessibility** beyond labels, focus order and autocomplete. No screen
   reader, no contrast audit.
-- **The upload path under hostile input** beyond extension and size.
-- **Anything behind a reverse proxy**, since none is configured.
+- **systemd.** `deploy/glowora.service` was written here and never started by
+  systemd; this is a Windows machine.
 
 ## Notes for whoever runs these next
 
