@@ -21,10 +21,9 @@ Run both commands from this folder: the app serves `static/` by relative path.
 
 ## Email
 
-The site sends four kinds of mail: a **confirm your email** link when somebody
-registers, a **password reset** link when somebody asks for one, a **low stock**
-warning to every admin when a product needs restocking, and a **cancellation**
-notice when an order is called off.
+The site sends three kinds of mail: a **password reset** link when somebody asks
+for one, a **low stock** warning to every admin when a product needs restocking,
+and a **cancellation** notice when an order is called off.
 
 Leave `SMTP_HOST` blank and no mail is sent: each one is printed to the terminal
 and written to `outbox/`, which is enough to develop against — open the file and
@@ -46,7 +45,6 @@ request or reveals whether an address is registered.
 | Cart | `#/cart` | Line editing, saved addresses, coupon, delivery, Cash on Delivery |
 | Account | `#/account` | Profile and password |
 | Password reset | `#/forgot`, `#/reset/:token` | Ask for a link, then choose a new password |
-| Confirm email | `#/verify/:token` | Opens from the sign-up email and confirms the address |
 | Orders | `#/orders`, `#/orders/:id` | History table, a status timeline per order, and cancelling |
 | Wishlist | `#/wishlist` | Saved products |
 | Addresses | `#/addresses` | Saved delivery addresses |
@@ -61,7 +59,6 @@ that is not public.
 |---|---|
 | Auth | `POST /api/register`, `POST /api/login`, `GET/PUT /api/me`, `PUT /api/me/password` |
 | Password reset | `POST /api/forgot-password`, `GET/POST /api/reset-password` |
-| Email confirmation | `GET/POST /api/verify`, `POST /api/resend-verification` |
 | Catalogue | `GET /api/products`, `GET /api/products/{id}` |
 | Wishlist | `GET /api/wishlist`, `POST/DELETE /api/wishlist/{id}` |
 | Addresses | `GET/POST /api/addresses`, `PUT/DELETE /api/addresses/{id}` |
@@ -139,14 +136,6 @@ Every product carries `rating` (a one-decimal average, or `null`) and `reviews` 
   5 requests an hour per account. Only a SHA-256 of the token is stored, so a leaked
   database cannot be used to reset anyone's password, and `/api/forgot-password`
   always answers the same whether or not the address is registered.
-- **New accounts must confirm their email before ordering.** Registering works as
-  before and signs them straight in, so they can browse, search and fill a cart.
-  `POST /api/orders` is the only thing refused (403) until the emailed link is
-  opened — the check is on the server, so hiding the button is only a courtesy.
-  The link lasts a day, works once, and **Send it again** is capped at 5 an hour.
-  Accounts that existed before this feature count as confirmed, so the column is
-  added with `DEFAULT TRUE` while new rows are inserted `False`; that is why the
-  model default and the migration default differ on purpose.
 - **Changing a password signs out every device.** `users.token_version` goes into
   each JWT and is checked on every request, so tokens issued earlier stop working.
   Changing it from Account returns a fresh token, keeping that device signed in.
@@ -166,4 +155,5 @@ the URL as `postgresql+psycopg2://`.
 ## Not built
 
 Online payment of any kind — Cash on Delivery is the only method, and the API
-rejects every other payment value.
+rejects every other payment value. Email confirmation of new accounts: anybody
+who registers can order straight away.

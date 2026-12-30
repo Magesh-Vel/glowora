@@ -9,8 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import select, func, delete, or_, and_
 from .db import (Base, engine, Session, User, Product, Order, Item,
-                 Address, Wishlist, Offer, Review, PasswordReset,
-                 EmailVerification, migrate)
+                 Address, Wishlist, Offer, Review, PasswordReset, migrate)
 from . import mail
 
 SECRET = os.environ["SECRET_KEY"]
@@ -126,10 +125,6 @@ class ResetIn(BaseModel):
     password: str = Field(min_length=8)
 
 
-class VerifyIn(BaseModel):
-    token: str = Field(min_length=20, max_length=200)
-
-
 class ProductIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     category: Literal["Skincare", "Makeup", "Haircare", "Body Care"]
@@ -206,7 +201,7 @@ def token(u):
     exp = datetime.now(timezone.utc) + timedelta(hours=12)
     claims = {"sub": str(u.id), "exp": exp, "v": u.token_version}
     return {"token": jwt.encode(claims, SECRET, "HS256"),
-            "is_admin": u.is_admin, "name": u.name, "verified": u.verified}
+            "is_admin": u.is_admin, "name": u.name}
 
 
 def row(o):
@@ -348,7 +343,6 @@ def register(d: Register, db=Depends(get_db)):
     u = User(name=d.name, email=d.email, password=hashed(d.password))
     db.add(u)
     db.commit()
-    send_verification(db, u)   # they can browse at once; ordering waits for the link
     return token(u)
 
 
@@ -364,10 +358,10 @@ def login(d: Login, db=Depends(get_db)):
 
 
 # ---------- emailed one-time links ----------
-# Shared by password reset and email verification: same table shape, same rules.
+# Written to be shared: password reset is the only user today, but the
+# helpers take the model, so another kind of link needs no new code.
 
 RESET_MINUTES = 30
-VERIFY_MINUTES = 60 * 24         # a day, since this one is less urgent
 MAX_PER_HOUR = 5                 # per account, so nobody can be mail-bombed
 SAME_ANSWER = {"ok": True, "message":
                "If that email is registered, a reset link is on its way."}
@@ -449,54 +443,10 @@ def reset_password(d: ResetIn, db=Depends(get_db)):
     return {"ok": True} | token(user)
 
 
-# ---------- email verification ----------
-
-def send_verification(db, user):
-    """Make a fresh link and email it. Safe to call again; never raises."""
-    raw = issue_link(db, EmailVerification, user.id, VERIFY_MINUTES)
-    db.commit()
-    link = f"{mail.app_url()}/#/verify/{raw}"
-    subject, body = mail.verify_email(user.name, link, VERIFY_MINUTES // 60)
-    mail.send(user.email, subject, body)
-
-
-@app.get("/api/verify")
-def check_verify(token: str, db=Depends(get_db)):
-    return {"valid": live_link(db, EmailVerification, token) is not None}
-
-
-@app.post("/api/verify")
-def do_verify(d: VerifyIn, db=Depends(get_db)):
-    r = live_link(db, EmailVerification, d.token)
-    if not r:
-        raise HTTPException(400, "That confirmation link has expired or has already been used")
-    user = db.get(User, r.user_id)
-    if not user:
-        raise HTTPException(400, "That confirmation link is no longer valid")
-    user.verified = True
-    r.used = datetime.now(timezone.utc)
-    db.execute(delete(EmailVerification).where(
-        EmailVerification.user_id == user.id, EmailVerification.used.is_(None)))
-    db.commit()
-    return {"ok": True, "verified": True, "email": user.email}
-
-
-@app.post("/api/resend-verification")
-def resend_verification(user=Depends(current_user), db=Depends(get_db)):
-    if user.verified:
-        return {"ok": True, "verified": True, "message": "Your email is already confirmed."}
-    if too_many(db, EmailVerification, user.id):
-        raise HTTPException(429, "Too many emails sent. Please try again in an hour.")
-    send_verification(db, user)
-    return {"ok": True, "verified": False,
-            "message": f"A new link is on its way to {user.email}."}
-
-
 @app.get("/api/me")
 def me(user=Depends(current_user)):
     return {"id": user.id, "name": user.name, "email": user.email,
-            "phone": user.phone, "is_admin": user.is_admin,
-            "verified": user.verified}
+            "phone": user.phone, "is_admin": user.is_admin}
 
 
 @app.put("/api/me")
@@ -504,8 +454,7 @@ def update_me(d: ProfileIn, user=Depends(current_user), db=Depends(get_db)):
     user.name, user.phone = d.name, d.phone
     db.commit()
     return {"id": user.id, "name": user.name, "email": user.email,
-            "phone": user.phone, "is_admin": user.is_admin,
-            "verified": user.verified}
+            "phone": user.phone, "is_admin": user.is_admin}
 
 
 @app.put("/api/me/password")
@@ -825,8 +774,6 @@ def delete_offer(oid: int, _=Depends(admin), db=Depends(get_db)):
 
 @app.post("/api/orders")
 def place_order(d: OrderIn, user=Depends(current_user), db=Depends(get_db)):
-    if not user.verified:
-        raise HTTPException(403, "Please confirm your email address before ordering")
     order = Order(user_id=user.id, name=d.name or user.name, phone=d.phone,
                   address=d.address, payment=d.payment)
     subtotal = 0
@@ -920,16 +867,15 @@ def report(days: int = 14, _=Depends(admin), db=Depends(get_db)):
 def customers(_=Depends(admin), db=Depends(get_db)):
     rows = db.execute(
         select(User.id, User.name, User.email, User.phone, User.created,
-               func.count(Order.id), func.coalesce(func.sum(Order.total), 0),
-               User.verified)
+               func.count(Order.id), func.coalesce(func.sum(Order.total), 0))
         .outerjoin(Order, and_(Order.user_id == User.id,
                                Order.status != CANCELLED))
         .where(User.is_admin.is_(False))
         .group_by(User.id).order_by(User.id.desc())
     ).all()
     return [{"id": i, "name": n, "email": e, "phone": p, "created": c,
-             "orders": oc, "spent": int(sp or 0), "verified": v}
-            for i, n, e, p, c, oc, sp, v in rows]
+             "orders": oc, "spent": int(sp or 0)}
+            for i, n, e, p, c, oc, sp in rows]
 
 
 @app.get("/api/admin/products")
