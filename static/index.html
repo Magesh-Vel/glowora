@@ -26,9 +26,11 @@
     </form>
     <a href="#/account">Account</a>
     <a href="#/wishlist">Wishlist <span class="badge" id="wishCount" hidden>0</span></a>
-    <a href="#/cart">Cart <span class="badge" id="cartCount" hidden>0</span></a>
     <a href="#/admin" id="adminLink" hidden>Admin</a>
   </nav>
+
+  <!-- outside .nav, so the cart count stays visible when the menu is closed -->
+  <a class="cart-link" href="#/cart">Cart <span class="badge" id="cartCount" hidden>0</span></a>
 </header>
 
 <main id="view" tabindex="-1"></main>

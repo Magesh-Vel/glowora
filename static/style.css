@@ -1,7 +1,7 @@
 :root{
   --ink:#2b1d2e; --muted:#6f6472; --plum:#6d2e5b; --plum-dark:#542246;
   --blush:#f7e9ef; --cream:#fdfafb; --line:#e4d7df; --white:#fff;
-  --ok:#1f7a52; --warn:#9a6b12; --bad:#a3242f;
+  --ok:#1f7a52; --warn:#8a5f10; --bad:#a3242f;
   --radius:12px; --shadow:0 1px 2px rgba(43,29,46,.06),0 8px 24px rgba(43,29,46,.06);
 }
 *{box-sizing:border-box}
@@ -28,6 +28,8 @@ a:hover{text-decoration:underline}
 .nav a{color:var(--ink);font-size:.93rem}
 .nav a.active{color:var(--plum);font-weight:600}
 .search input{width:190px}
+.cart-link{color:var(--ink);font-size:.93rem;white-space:nowrap}
+.cart-link.active{color:var(--plum);font-weight:600}
 .badge{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;
   background:var(--plum);color:#fff;font-size:.74rem;line-height:20px;text-align:center}
 .burger{display:none;margin-left:auto;background:none;border:1px solid var(--line);
@@ -56,6 +58,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .btn-link{background:none;border:none;color:var(--plum);padding:4px;text-decoration:underline}
 .btn-link:hover{background:none}
 .btn-sm{padding:5px 10px;font-size:.85rem}
+/* a link that looks and sizes like a button (a <button> inside an <a> is invalid HTML) */
+.cta{display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+  padding:9px 18px;border:1px solid var(--plum);border-radius:9px;
+  background:var(--plum);color:#fff;font-weight:500}
+.cta:hover{background:var(--plum-dark);border-color:var(--plum-dark);text-decoration:none}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 
 /* ---------- layout pieces ---------- */
@@ -125,10 +132,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .sum-total{display:flex;justify-content:space-between;padding-top:12px;margin-top:8px;
   border-top:1px solid var(--line);font-size:1.12rem;font-weight:600}
 .pay{display:grid;gap:8px;margin:12px 0}
-.pay label{display:flex;gap:9px;align-items:flex-start;margin:0;padding:10px 12px;
-  border:1px solid var(--line);border-radius:9px;color:var(--ink);font-size:.92rem;cursor:pointer}
-.pay input{width:auto;margin-top:3px}
-.pay label:has(input:checked){border-color:var(--plum);background:var(--blush)}
+.pay .pay-note{margin:0;padding:10px 12px;border-radius:9px;color:var(--ink);font-size:.92rem;
+  border:1px solid var(--plum);background:var(--blush)}
 
 /* ---------- account / admin shell ---------- */
 .with-side{display:grid;grid-template-columns:210px 1fr;gap:24px;align-items:start}
@@ -190,15 +195,19 @@ tbody tr:last-child td{border-bottom:0}
 
 /* ---------- responsive ---------- */
 @media (max-width:900px){
-  .shop,.detail,.checkout,.with-side{grid-template-columns:1fr}
+  /* minmax(0,1fr) lets the column shrink; plain 1fr grows to fit wide tables
+     and pushes the whole page sideways instead of letting .scroll scroll */
+  .shop,.detail,.checkout,.with-side{grid-template-columns:minmax(0,1fr)}
   .filters,.summary,.side{position:static}
   .side{flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:6px}
   .side a{white-space:nowrap}
   .side .side-title{display:none}
 }
 @media (max-width:760px){
-  .burger{display:block}
-  .nav{display:none;width:100%;flex-direction:column;align-items:stretch;gap:2px;margin:8px 0 0}
+  /* keep the cart (and its count) beside the burger, above the collapsed menu */
+  .cart-link{order:2;margin-left:auto;min-height:44px;display:flex;align-items:center;gap:5px}
+  .burger{display:block;order:3;margin-left:10px}
+  .nav{order:4;display:none;width:100%;flex-direction:column;align-items:stretch;gap:2px;margin:8px 0 0}
   .nav.open{display:flex}
   .nav a{padding:10px 4px;border-bottom:1px solid var(--line)}
   .search input{width:100%}
@@ -206,5 +215,17 @@ tbody tr:last-child td{border-bottom:0}
   .line{grid-template-columns:60px 1fr;row-gap:8px}
   .line .thumb{width:60px}
   .line > :last-child{grid-column:1/-1}
+
+  /* the chart scrolls rather than squashing its date labels together */
+  .chart{overflow-x:auto;padding-bottom:6px}
+  .bar{min-width:34px}
+
+  /* fingertip-sized tap targets (44px is Apple's and Google's guidance) */
+  button,.btn-sm,.heart,select,.burger,.qty button,.side a{min-height:44px}
+  .btn-link{min-height:44px;padding:10px 4px}
+  .filters summary{padding:10px 0}
+  td a,.crumb a,.site-foot a,.brand{display:inline-flex;align-items:center;min-height:44px}
+  /* text links clear WCAG's 24px minimum without making every card taller */
+  .product h3 a,.line a,main p > a{display:inline-block;padding:3px 0}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}

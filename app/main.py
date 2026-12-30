@@ -142,7 +142,7 @@ class OrderIn(BaseModel):
     phone: str = Field(min_length=10, max_length=20)
     address: str = Field(min_length=5, max_length=300)
     coupon: str = Field(default="", max_length=20)
-    payment: Literal["Cash on Delivery", "Online Payment"] = "Cash on Delivery"
+    payment: Literal["Cash on Delivery"] = "Cash on Delivery"
     items: list[Line] = Field(min_length=1)
 
 

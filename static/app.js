@@ -166,7 +166,7 @@ pages[""] = async () => {
       <p class="small" style="letter-spacing:.14em">FEATURED COLLECTION</p>
       <h1>Everyday care, made simple</h1>
       <p>Skincare, make-up and body care picked for daily use — honest formulas, fair prices.</p>
-      <p><a href="#/shop"><button>Shop Now</button></a></p>
+      <p><a class="cta" href="#/shop">Shop Now</a></p>
     </section>
     ${offers.length ? `<p>${offers.map(o =>
       `<span class="tag">${esc(o.code)} — ${o.percent}% off${o.min_total ? ` above ${money(o.min_total)}` : ""}</span>`).join("")}</p>` : ""}
@@ -378,17 +378,18 @@ pages.cart = async () => {
           <form id="orderForm" novalidate>
             <div class="form-grid">
               <div><label for="oName">Customer name</label>
-                <input id="oName" name="name" value="${esc(store.name)}" maxlength="80" required></div>
+                <input id="oName" name="name" value="${esc(store.name)}" maxlength="80" required
+                       autocomplete="name"></div>
               <div><label for="oPhone">Phone</label>
-                <input id="oPhone" name="phone" inputmode="tel" minlength="10" maxlength="20" required></div>
+                <input id="oPhone" name="phone" inputmode="tel" minlength="10" maxlength="20" required
+                       autocomplete="tel"></div>
             </div>
             <label for="oAddr">Delivery address</label>
-            <textarea id="oAddr" name="address" minlength="5" maxlength="300" required></textarea>
+            <textarea id="oAddr" name="address" minlength="5" maxlength="300" required
+                      autocomplete="street-address"></textarea>
             <div class="pay">
-              <label><input type="radio" name="payment" value="Cash on Delivery" checked>
-                <span><strong>Cash on Delivery</strong><br><span class="small muted">Pay the courier when it arrives.</span></span></label>
-              <label><input type="radio" name="payment" value="Online Payment">
-                <span><strong>Online payment option</strong><br><span class="small muted">Card / UPI / netbanking — demo only, no real charge.</span></span></label>
+              <p class="pay-note"><strong>Cash on Delivery</strong><br>
+                <span class="small muted">Pay the courier when it arrives. This is the only payment method.</span></p>
             </div>
             <button id="placeBtn" ${loggedIn() ? "" : "disabled"}>Place Order</button>
           </form>
@@ -455,7 +456,7 @@ pages.cart = async () => {
     try {
       const order = await api("/orders", "POST", {
         name: fd.get("name"), phone: fd.get("phone"), address: fd.get("address"),
-        payment: fd.get("payment"), coupon: code,
+        coupon: code,
         items: Object.entries(store.cart).map(([id, qty]) => ({ product_id: +id, qty })),
       });
       store.cart = {}; refreshBadges();
@@ -489,8 +490,10 @@ pages.account = async () => {
     <h1>Profile</h1>
     <div class="panel form-narrow">
       <form id="profileForm">
-        <label for="pName">Name</label><input id="pName" name="name" value="${esc(me.name)}" required maxlength="80">
-        <label for="pPhone">Phone</label><input id="pPhone" name="phone" value="${esc(me.phone)}" maxlength="20">
+        <label for="pName">Name</label>
+        <input id="pName" name="name" value="${esc(me.name)}" required maxlength="80" autocomplete="name">
+        <label for="pPhone">Phone</label>
+        <input id="pPhone" name="phone" value="${esc(me.phone)}" maxlength="20" inputmode="tel" autocomplete="tel">
         <label for="pEmail">Email</label><input id="pEmail" value="${esc(me.email)}" disabled>
         <p class="small muted">Email cannot be changed.</p>
         <button>Save changes</button>
@@ -499,8 +502,10 @@ pages.account = async () => {
     <div class="panel form-narrow" style="margin-top:18px">
       <h2 style="font-size:1rem">Change password</h2>
       <form id="pwForm">
-        <label for="cur">Current password</label><input id="cur" name="current" type="password" minlength="8" required>
-        <label for="new">New password</label><input id="new" name="new" type="password" minlength="8" required>
+        <label for="cur">Current password</label>
+        <input id="cur" name="current" type="password" minlength="8" required autocomplete="current-password">
+        <label for="new">New password</label>
+        <input id="new" name="new" type="password" minlength="8" required autocomplete="new-password">
         <button class="btn-ghost">Update password</button>
       </form>
     </div>
@@ -534,13 +539,19 @@ pages.addresses = async () => {
       <form id="addrForm">
         <div class="form-grid">
           <div><label for="aLabel">Label</label><input id="aLabel" name="label" value="Home" maxlength="30"></div>
-          <div><label for="aName">Full name</label><input id="aName" name="name" required maxlength="80"></div>
+          <div><label for="aName">Full name</label><input id="aName" name="name" required maxlength="80"
+            autocomplete="name"></div>
         </div>
-        <label for="aPhone">Phone</label><input id="aPhone" name="phone" minlength="10" maxlength="20" required>
-        <label for="aLine">Address</label><textarea id="aLine" name="line" minlength="5" maxlength="200" required></textarea>
+        <label for="aPhone">Phone</label>
+        <input id="aPhone" name="phone" inputmode="tel" minlength="10" maxlength="20" required autocomplete="tel">
+        <label for="aLine">Address</label>
+        <textarea id="aLine" name="line" minlength="5" maxlength="200" required
+          autocomplete="street-address"></textarea>
         <div class="form-grid">
-          <div><label for="aCity">City</label><input id="aCity" name="city" maxlength="60"></div>
-          <div><label for="aPin">Pincode</label><input id="aPin" name="pincode" maxlength="10"></div>
+          <div><label for="aCity">City</label><input id="aCity" name="city" maxlength="60"
+            autocomplete="address-level2"></div>
+          <div><label for="aPin">Pincode</label><input id="aPin" name="pincode" maxlength="10"
+            inputmode="numeric" autocomplete="postal-code"></div>
         </div>
         <button>Save address</button>
       </form>
@@ -606,9 +617,11 @@ pages.login = async () => {
     <div class="panel form-narrow">
       <form id="authForm">
         <label for="aN">Name <span class="muted small">(register only)</span></label>
-        <input id="aN" name="name" maxlength="80">
-        <label for="aE">Email</label><input id="aE" name="email" type="email" required>
-        <label for="aP">Password</label><input id="aP" name="password" type="password" minlength="8" required>
+        <input id="aN" name="name" maxlength="80" autocomplete="name">
+        <label for="aE">Email</label>
+        <input id="aE" name="email" type="email" required autocomplete="email">
+        <label for="aP">Password</label>
+        <input id="aP" name="password" type="password" minlength="8" required autocomplete="current-password">
         <p class="small muted">At least 8 characters.</p>
         <div class="row">
           <button name="action" value="login">Log in</button>
@@ -953,7 +966,7 @@ async function route() {
   const arg = parts[1] ? decodeURIComponent(parts[1]) : undefined;
   const page = pages[name];
 
-  $$("#nav a").forEach(a => a.classList.toggle("active",
+  $$("#nav a, .cart-link").forEach(a => a.classList.toggle("active",
     a.getAttribute("href") === "#/" + name || (name === "" && a.getAttribute("href") === "#/")));
   $("#nav").classList.remove("open");
   $("#burger").setAttribute("aria-expanded", "false");

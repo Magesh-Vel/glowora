@@ -28,7 +28,7 @@ Run both commands from this folder: the app serves `static/` by relative path.
 | Categories | `#/categories` | Four categories, each with a preview row |
 | Offers | `#/offers` | Every live coupon code |
 | Product | `#/product/:id` | Gallery, rating placeholder, quantity stepper, related products |
-| Cart | `#/cart` | Line editing, saved addresses, coupon, delivery, payment choice |
+| Cart | `#/cart` | Line editing, saved addresses, coupon, delivery, Cash on Delivery |
 | Account | `#/account` | Profile and password |
 | Orders | `#/orders`, `#/orders/:id` | History table and a status timeline per order |
 | Wishlist | `#/wishlist` | Saved products |
@@ -80,5 +80,6 @@ the URL as `postgresql+psycopg2://`.
 
 ## Not built
 
-Real payment capture (the online option records a choice only), product reviews,
-email delivery (verification, password reset) and stock alerts.
+Online payment of any kind — Cash on Delivery is the only method, and the API
+rejects every other payment value. Also product reviews, email delivery
+(verification, password reset) and stock alerts.
