@@ -46,7 +46,7 @@ request or reveals whether an address is registered.
 | Account | `#/account` | Profile and password |
 | Password reset | `#/forgot`, `#/reset/:token` | Ask for a link, then choose a new password |
 | Confirm email | `#/verify/:token` | Opens from the sign-up email and confirms the address |
-| Orders | `#/orders`, `#/orders/:id` | History table and a status timeline per order |
+| Orders | `#/orders`, `#/orders/:id` | History table, a status timeline per order, and cancelling |
 | Wishlist | `#/wishlist` | Saved products |
 | Addresses | `#/addresses` | Saved delivery addresses |
 | Admin | `#/admin/...` | Dashboard, products, orders, customers, offers, reviews, stock alerts, reports |
@@ -65,7 +65,7 @@ that is not public.
 | Wishlist | `GET /api/wishlist`, `POST/DELETE /api/wishlist/{id}` |
 | Addresses | `GET/POST /api/addresses`, `PUT/DELETE /api/addresses/{id}` |
 | Offers | `GET /api/offers`, `GET /api/offers/check` |
-| Orders | `POST/GET /api/orders`, `GET /api/orders/{id}` |
+| Orders | `POST/GET /api/orders`, `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel` |
 | Reviews | `GET /api/products/{id}/reviews`, `POST /api/reviews`, `PUT/DELETE /api/reviews/{id}` |
 | Admin | `/api/admin/dashboard`, `/report`, `/customers`, `/products`, `/offers`, `/reviews`, `/alerts`, `PATCH /api/admin/orders/{id}` |
 | Products (admin) | `POST/PUT/DELETE /api/products`, `POST /api/upload` |
@@ -98,6 +98,17 @@ Every product carries `rating` (a one-decimal average, or `null`) and `reviews` 
   *Alert me below* on the Products page and 10 by default. `#/admin/alerts` lists
   everything at or under its level, most urgent first, and the admin menu carries a
   count badge. A level of 0 switches the alert off, but zero stock is always listed.
+- **Cancelling returns the stock.** Every line is added back, each row locked the
+  same way checkout locks it. A customer may cancel only while the order still says
+  *Placed*; an admin may cancel anything that is not yet *Delivered*, since undoing
+  a delivered order is a return. `Cancelled` is deliberately kept out of `STATUSES`
+  and out of the `Status` schema: it is an end state, not a step, and it needs its
+  own endpoint because the stock has to go back. A cancelled order cannot be moved
+  on again, or the same stock would be sold twice.
+- **Cancelled orders do not count as business.** They are left out of the dashboard
+  totals, the sales report and each customer's spend, and they no longer earn the
+  right to review the product. The dashboard says how many it left out, so the
+  Orders figure is not a puzzle.
 - **Low stock emails** go to every admin the moment a product first drops to zero
   or below its level, whether that was a customer's order, a stock edit or a level
   change. One email covers every product in the same order, worst first.

@@ -236,8 +236,71 @@ function adminSide(active) {
       t === "Stock Alerts" && alertCount
         ? ` <span class="badge badge-bad">${alertCount}</span>` : ""}</a>`).join("")}</nav>`;
 }
-const timeline = status => `<ul class="timeline">${STATUSES.map((s, i) =>
-  `<li class="${i <= STATUSES.indexOf(status) ? "done" : ""}">${s}</li>`).join("")}</ul>`;
+const CANCELLED = "Cancelled";
+
+// Cancelled is an end state, not a step, so the steps are replaced rather than
+// part-filled — a half-lit timeline would suggest it is still on its way.
+const timeline = (status, o) => status === CANCELLED
+  ? `<div class="note cancelled-note">
+      <strong>This order was cancelled.</strong>
+      ${o && o.cancelled ? `<span class="small"> ${esc(fmtDate(o.cancelled))}</span>` : ""}
+      ${o && o.cancel_reason
+        ? `<div class="small" style="margin-top:4px">Reason: ${esc(o.cancel_reason)}</div>` : ""}
+      <div class="small muted" style="margin-top:4px">The items went back into stock.
+        Nothing is owed — this order was Cash on Delivery.</div>
+    </div>`
+  : `<ul class="timeline">${STATUSES.map((s, i) =>
+      `<li class="${i <= STATUSES.indexOf(status) ? "done" : ""}">${s}</li>`).join("")}</ul>`;
+
+// Mirrors the server: a customer may cancel only while the order is still
+// Placed, while an admin may cancel anything not yet Delivered. The server
+// decides either way — this only decides whether to offer the button.
+const canCancel = o => o.status !== CANCELLED && (store.isAdmin
+  ? o.status !== "Delivered"
+  : o.status === "Placed");
+
+// A small inline panel rather than window.confirm(), so there is room for the
+// optional reason and so it looks like the rest of the site.
+function cancelPanel(id, note) {
+  return `<div class="panel" style="margin-top:16px">
+    <h2 style="font-size:1rem">Cancel this order</h2>
+    <p class="small muted">${esc(note)}</p>
+    <form id="cancelForm">
+      <label for="cxReason">Reason <span class="muted small">(optional)</span></label>
+      <input id="cxReason" name="reason" maxlength="200"
+        placeholder="Changed my mind" autocomplete="off">
+      <div class="row" style="margin-top:10px">
+        <button class="btn-bad" id="cxGo">Cancel order</button>
+        <a class="btn-ghost btn-sm" href="#/orders/${id}">Keep it</a>
+      </div>
+    </form>
+  </div>`;
+}
+
+// `after` runs on success; both pages use it to re-render themselves
+function bindCancel(id, after) {
+  const form = $("#cancelForm");
+  if (!form) return;
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const btn = $("#cxGo");
+    btn.disabled = true;
+    try {
+      const reason = $("#cxReason").value.trim();
+      await api(`/orders/${id}/cancel`, "POST", { reason });
+      toast("Order cancelled. The items are back in stock.");
+      await after();
+    } catch (err) {
+      toast(err.message);
+      btn.disabled = false;
+    }
+  });
+}
+
+function statusPill(status) {
+  const kind = status === "Delivered" ? "ok" : status === CANCELLED ? "bad" : "";
+  return `<span class="pill ${kind}">${esc(status)}</span>`;
+}
 const fmtDate = s => s ? new Date(s).toLocaleDateString("en-IN",
   { day: "numeric", month: "short", year: "numeric" }) : "";
 
@@ -724,7 +787,7 @@ pages.orders = async (id) => {
       <p class="crumb"><a href="#/orders">My Orders</a> / #GLW-${o.id}</p>
       <h1>Order #GLW-${o.id}</h1>
       <p class="muted small">Placed ${fmtDate(o.created)} · ${esc(o.payment)} · ${o.items.length} item(s)</p>
-      ${timeline(o.status)}
+      ${timeline(o.status, o)}
       <div class="panel">
         ${o.items.map(i => `<div class="line">
           ${thumb(i)}
@@ -741,7 +804,18 @@ pages.orders = async (id) => {
         <h2 style="font-size:1rem">Delivery address</h2>
         <p class="small">${esc(o.name)}<br>${esc(o.phone)}<br>${esc(o.address)}</p>
       </div>
+      ${canCancel(o)
+        ? cancelPanel(o.id, store.isAdmin
+            ? "The items go back into stock straight away. A delivered order cannot "
+              + "be cancelled here."
+            : "You can cancel while the order still says Placed. "
+              + "Once we confirm it, message us and we will sort it out.")
+        : o.status === CANCELLED ? ""
+        : `<p class="small muted" style="margin-top:16px">This order is already
+             ${esc(o.status.toLowerCase())}, so it can no longer be cancelled here.
+             ${store.isAdmin ? "" : `<a href="#/help">Contact us</a> and we will help.`}</p>`}
     </section></div>`;
+    bindCancel(o.id, () => pages.orders(id));
     return;
   }
   const list = await api("/orders");
@@ -753,7 +827,7 @@ pages.orders = async (id) => {
         <td><a href="#/orders/${o.id}">#GLW-${o.id}</a></td>
         <td>${fmtDate(o.created)}</td>
         <td>${money(o.total)}</td>
-        <td><span class="pill ${o.status === "Delivered" ? "ok" : ""}">${esc(o.status)}</span></td>
+        <td>${statusPill(o.status)}</td>
         <td><a class="small" href="#/orders/${o.id}">View</a></td></tr>`).join("")}</tbody></table></div>`
       : `<p class="empty">No orders yet. <a href="#/shop">Start shopping</a>.</p>`}
   </section></div>`;
@@ -949,19 +1023,28 @@ async function adminDashboard() {
         ${d.low ? `<a class="small" href="#/admin/alerts">See what to restock &rarr;</a>` : ""}</div>
       <div class="stat"><div class="k">Customers</div><div class="v">${d.customers}</div></div>
     </div>
+    ${d.cancelled ? `<p class="small muted">Orders and Sales leave out
+      ${d.cancelled} cancelled order${d.cancelled === 1 ? "" : "s"}.</p>` : ""}
     <h2>Recent Orders</h2>
     ${d.orders.length ? `<div class="scroll panel" style="padding:0"><table>
       <thead><tr><th>Order / Customer</th><th>Date</th><th>Total</th><th>Status</th></tr></thead>
       <tbody>${d.orders.map(o => `<tr>
         <td><a href="#/orders/${o.id}">#GLW-${o.id}</a><div class="small muted">${esc(o.name || "Customer")}</div></td>
         <td>${fmtDate(o.created)}</td><td>${money(o.total)}</td>
-        <td><select data-status="${o.id}">${STATUSES.map(s =>
-          `<option ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}</select></td>
+        <td>${statusCell(o)}</td>
       </tr>`).join("")}</tbody></table></div>` : `<p class="empty">No orders yet.</p>`}
     <p style="margin-top:18px"><a href="#/admin/reports">View the sales report &rarr;</a></p>
   </section></div>`;
   bindStatus();
 }
+
+// A cancelled order has had its stock returned, so it must not be moved back
+// into the flow; the dropdown is replaced by the end state instead.
+const statusCell = o => o.status === CANCELLED
+  ? `${statusPill(o.status)}${o.cancel_reason
+      ? `<div class="small muted">${esc(o.cancel_reason)}</div>` : ""}`
+  : `<select data-status="${o.id}">${STATUSES.map(st =>
+      `<option ${st === o.status ? "selected" : ""}>${st}</option>`).join("")}</select>`;
 
 function bindStatus() {
   $$("[data-status]").forEach(sel => sel.addEventListener("change", async () => {
@@ -984,8 +1067,7 @@ async function adminOrders() {
         <td>${fmtDate(o.created)}</td>
         <td>${o.items.length}</td>
         <td>${money(o.total)}</td>
-        <td><select data-status="${o.id}">${STATUSES.map(s =>
-          `<option ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}</select></td>
+        <td>${statusCell(o)}</td>
       </tr>`).join("")}</tbody></table></div>` : `<p class="empty">No orders yet.</p>`}
   </section></div>`;
   bindStatus();
