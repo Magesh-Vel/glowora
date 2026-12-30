@@ -131,6 +131,8 @@ class Order(Base):
     cancelled: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), default=None)
     cancel_reason: Mapped[str] = mapped_column(default="", server_default="")
+    # "customer" or "shop"; blank on orders cancelled before this was recorded
+    cancelled_by: Mapped[str] = mapped_column(default="", server_default="")
     created: Mapped[datetime] = mapped_column(default=now, index=True)
     items: Mapped[list["Item"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
 
@@ -157,6 +159,7 @@ LATER_COLUMNS = [
     "ALTER TABLE products ADD COLUMN IF NOT EXISTS alerted BOOLEAN NOT NULL DEFAULT FALSE",
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancelled TIMESTAMPTZ",
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancel_reason VARCHAR NOT NULL DEFAULT ''",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancelled_by VARCHAR NOT NULL DEFAULT ''",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0",
     # DEFAULT TRUE on purpose: accounts that existed before verification was
     # added are treated as already confirmed, so nobody is locked out. New rows
