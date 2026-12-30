@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import select, func, delete
 from .db import (Base, engine, Session, User, Product, Order, Item,
-                 Address, Wishlist, Offer)
+                 Address, Wishlist, Offer, Review)
 
 SECRET = os.environ["SECRET_KEY"]
 if len(SECRET) < 32:
@@ -146,6 +146,20 @@ class OrderIn(BaseModel):
     items: list[Line] = Field(min_length=1)
 
 
+class ReviewIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    body: str = Field(default="", max_length=1000)
+
+    @field_validator("body")
+    @classmethod
+    def tidy(cls, v):
+        return v.strip()
+
+
+class ReviewCreate(ReviewIn):
+    product_id: int
+
+
 class Status(BaseModel):
     status: Literal["Placed", "Confirmed", "Processing", "Shipped", "Delivered"]
 
@@ -162,6 +176,39 @@ def row(o):
 
 def order_out(o):
     return row(o) | {"items": [row(i) for i in o.items]}
+
+
+# ---------- review helpers ----------
+
+def rating_map(db, product_ids):
+    """{product_id: {"rating": 4.3, "reviews": 12}} for the ids given."""
+    if not product_ids:
+        return {}
+    rows = db.execute(
+        select(Review.product_id, func.avg(Review.rating), func.count(Review.id))
+        .where(Review.product_id.in_(product_ids))
+        .group_by(Review.product_id)
+    ).all()
+    return {pid: {"rating": round(float(avg), 1), "reviews": n} for pid, avg, n in rows}
+
+
+def with_ratings(db, products):
+    """Attach rating + review count to a list of product dicts."""
+    stats = rating_map(db, [p["id"] for p in products])
+    return [p | stats.get(p["id"], {"rating": None, "reviews": 0}) for p in products]
+
+
+def has_bought(db, user_id, product_id):
+    """True when this customer has an order containing this product."""
+    return db.scalar(
+        select(func.count(Item.id))
+        .join(Order, Order.id == Item.order_id)
+        .where(Order.user_id == user_id, Item.product_id == product_id)
+    ) > 0
+
+
+def review_out(r, name):
+    return row(r) | {"name": name}
 
 
 # ---------- auth ----------
@@ -233,18 +280,34 @@ def products(q: str = "", category: str = "", sort: str = "",
     s = s.order_by({"low": Product.price, "high": Product.price.desc(),
                     "name": Product.name}.get(sort, Product.id))
     s = s.limit(max(1, min(limit, 100))).offset(max(0, offset))
-    return {"items": [row(p) for p in db.scalars(s)], "total": total}
+    return {"items": with_ratings(db, [row(p) for p in db.scalars(s)]), "total": total}
 
 
 @app.get("/api/products/{pid}")
-def product_detail(pid: int, db=Depends(get_db)):
+def product_detail(pid: int, user=Depends(maybe_user), db=Depends(get_db)):
     p = db.get(Product, pid)
     if not p or not p.active:
         raise HTTPException(404, "Product not found")
     related = db.scalars(select(Product).where(
         Product.category == p.category, Product.id != p.id,
         Product.active.is_(True)).limit(4))
-    return row(p) | {"related": [row(r) for r in related]}
+
+    reviews = db.execute(
+        select(Review, User.name).join(User, User.id == Review.user_id)
+        .where(Review.product_id == pid).order_by(Review.id.desc())
+    ).all()
+    stats = rating_map(db, [pid]).get(pid, {"rating": None, "reviews": 0})
+    mine = next((r for r, _ in reviews if user and r.user_id == user.id), None)
+    bought = bool(user) and has_bought(db, user.id, pid)
+
+    return row(p) | stats | {
+        "related": with_ratings(db, [row(r) for r in related]),
+        "review_list": [review_out(r, n) for r, n in reviews],
+        "my_review": row(mine) if mine else None,
+        "bought": bought,
+        # only a customer who bought it, and has not reviewed it yet, may write one
+        "can_review": bought and not mine,
+    }
 
 
 @app.post("/api/products")
@@ -296,6 +359,69 @@ async def upload_image(file: UploadFile = File(...), _=Depends(admin)):
     return {"image": f"/uploads/{name}"}
 
 
+# ---------- reviews ----------
+
+@app.get("/api/products/{pid}/reviews")
+def product_reviews(pid: int, db=Depends(get_db)):
+    if not db.get(Product, pid):
+        raise HTTPException(404, "Product not found")
+    rows = db.execute(
+        select(Review, User.name).join(User, User.id == Review.user_id)
+        .where(Review.product_id == pid).order_by(Review.id.desc())
+    ).all()
+    return (rating_map(db, [pid]).get(pid, {"rating": None, "reviews": 0})
+            | {"items": [review_out(r, n) for r, n in rows]})
+
+
+@app.post("/api/reviews")
+def add_review(d: ReviewCreate, user=Depends(current_user), db=Depends(get_db)):
+    p = db.get(Product, d.product_id)
+    if not p or not p.active:
+        raise HTTPException(404, "Product not found")
+    if not has_bought(db, user.id, d.product_id):
+        raise HTTPException(403, "You can only review a product you have ordered")
+    if db.scalar(select(Review).where(Review.user_id == user.id,
+                                     Review.product_id == d.product_id)):
+        raise HTTPException(400, "You have already reviewed this product")
+    r = Review(product_id=d.product_id, user_id=user.id, rating=d.rating, body=d.body)
+    db.add(r)
+    db.commit()
+    return review_out(r, user.name)
+
+
+@app.put("/api/reviews/{rid}")
+def edit_review(rid: int, d: ReviewIn, user=Depends(current_user), db=Depends(get_db)):
+    r = db.get(Review, rid)
+    if not r or r.user_id != user.id:
+        raise HTTPException(404, "Review not found")
+    r.rating, r.body = d.rating, d.body
+    db.commit()
+    return review_out(r, user.name)
+
+
+@app.delete("/api/reviews/{rid}")
+def delete_review(rid: int, user=Depends(current_user), db=Depends(get_db)):
+    r = db.get(Review, rid)
+    # the author may remove their own; an admin may remove any
+    if not r or (r.user_id != user.id and not user.is_admin):
+        raise HTTPException(404, "Review not found")
+    db.delete(r)
+    db.commit()
+    return {"ok": True}
+
+
+@app.get("/api/admin/reviews")
+def admin_reviews(_=Depends(admin), db=Depends(get_db)):
+    rows = db.execute(
+        select(Review, User.name, User.email, Product.name)
+        .join(User, User.id == Review.user_id)
+        .join(Product, Product.id == Review.product_id)
+        .order_by(Review.id.desc())
+    ).all()
+    return [row(r) | {"name": n, "email": e, "product": pname}
+            for r, n, e, pname in rows]
+
+
 # ---------- wishlist ----------
 
 @app.get("/api/wishlist")
@@ -303,7 +429,7 @@ def get_wishlist(user=Depends(current_user), db=Depends(get_db)):
     s = (select(Product).join(Wishlist, Wishlist.product_id == Product.id)
          .where(Wishlist.user_id == user.id, Product.active.is_(True))
          .order_by(Wishlist.id.desc()))
-    return [row(p) for p in db.scalars(s)]
+    return with_ratings(db, [row(p) for p in db.scalars(s)])
 
 
 @app.post("/api/wishlist/{pid}")

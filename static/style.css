@@ -98,6 +98,16 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .stock-low{color:var(--warn)}
 .stock-out{color:var(--bad)}
 
+/* ---------- reviews ---------- */
+/* --warn is a brown-gold that clears AA on white (5.64) and on blush (4.79);
+   a brighter gold such as #b8860b only reaches 3.25 and fails */
+.stars{color:var(--warn);letter-spacing:.06em;white-space:nowrap}
+.rating{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 .5em}
+.product .rating{margin:0}
+.review{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+.review p{margin:8px 0 0}
+.review .pill{vertical-align:middle}
+
 /* ---------- shop layout ---------- */
 .shop{display:grid;grid-template-columns:230px 1fr;gap:24px;align-items:start}
 .filters{position:sticky;top:76px}

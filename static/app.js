@@ -114,12 +114,84 @@ async function toggleWish(id, btn) {
 }
 
 /* ---------- reusable blocks ---------- */
+/* ---------- reviews ---------- */
+// filled stars for the whole part of the score, hollow for the rest
+const stars = n => {
+  const full = Math.round(Number(n) || 0);
+  return `<span class="stars">${"&#9733;".repeat(full)}${"&#9734;".repeat(5 - full)}</span>`;
+};
+// always one decimal, so the page never mixes "4.5" with a bare "3"
+const score = n => Number(n || 0).toFixed(1);
+const starLabel = (rating, count) => count
+  ? `${score(rating)} out of 5, ${count} review${count === 1 ? "" : "s"}`
+  : "No reviews yet";
+// compact line for product cards
+const ratingLine = p => p.reviews
+  ? `<div class="small rating" title="${starLabel(p.rating, p.reviews)}">
+       ${stars(p.rating)} <span class="muted">${score(p.rating)} (${p.reviews})</span></div>`
+  : `<div class="small muted rating">No reviews yet</div>`;
+
+// one review, with Edit/Delete when it belongs to the person reading it
+const reviewCard = (r, mine) => `<article class="review">
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <span class="stars">${stars(r.rating)}</span>
+      <strong>${esc(r.name || "Customer")}</strong>
+      <span class="pill ok small">Verified purchase</span>
+    </div>
+    <span class="small muted">${fmtDate(r.created)}</span>
+  </div>
+  ${r.body ? `<p>${esc(r.body)}</p>` : `<p class="muted small">No comment left.</p>`}
+  ${mine ? `<div class="row">
+    <button class="btn-link small" data-edit-review="${r.id}">Edit</button>
+    <button class="btn-link small" data-del-review="${r.id}">Delete</button></div>` : ""}
+</article>`;
+
+// the review form: a 1-5 choice plus optional words
+const reviewForm = (pid, existing) => `<form id="reviewForm" class="panel" data-pid="${pid}">
+  <h3 style="font-size:1rem;margin-top:0">${existing ? "Edit your review" : "Write a review"}</h3>
+  <label for="rvRating">Your rating</label>
+  <select id="rvRating" name="rating" required>
+    ${[5, 4, 3, 2, 1].map(n => `<option value="${n}" ${existing && existing.rating === n ? "selected" : ""}>
+      ${"&#9733;".repeat(n)} ${n} star${n === 1 ? "" : "s"}</option>`).join("")}
+  </select>
+  <label for="rvBody">Your review <span class="muted small">(optional)</span></label>
+  <textarea id="rvBody" name="body" maxlength="1000"
+    placeholder="What did you like or dislike?">${esc(existing ? existing.body : "")}</textarea>
+  <div class="row">
+    <button>${existing ? "Save changes" : "Post review"}</button>
+    ${existing ? `<button type="button" class="btn-ghost" id="rvCancel">Cancel</button>` : ""}
+  </div>
+</form>`;
+
+function reviewsBlock(p) {
+  const list = p.review_list || [];
+  const mineId = p.my_review ? p.my_review.id : null;
+  let invite;
+  if (p.can_review) {
+    invite = reviewForm(p.id, null);
+  } else if (p.my_review) {
+    invite = `<p class="note small">You reviewed this product. Use Edit below to change it.</p>`;
+  } else if (!loggedIn()) {
+    invite = `<p class="note small"><a href="#/login">Log in</a> to review a product you have ordered.</p>`;
+  } else if (!p.bought) {
+    invite = `<p class="note small">Only customers who have ordered this product can review it.</p>`;
+  } else {
+    invite = "";
+  }
+  return `${invite}
+    ${list.length
+      ? `<div class="stack" style="margin-top:14px">${list.map(r => reviewCard(r, r.id === mineId)).join("")}</div>`
+      : `<p class="empty">No reviews yet. Be the first to review this product.</p>`}`;
+}
+
 function productCard(p) {
   const out = p.stock === 0;
   return `<article class="product">
     <a href="#/product/${p.id}" aria-label="${esc(p.name)}">${thumb(p)}</a>
     <div class="body">
       <h3><a href="#/product/${p.id}">${esc(p.name)}</a></h3>
+      ${ratingLine(p)}
       <div class="price">${money(p.price)}</div>
       <div class="small ${stockClass(p.stock)}">${stockText(p.stock)}</div>
       <div class="acts">
@@ -145,7 +217,8 @@ function accountSide(active) {
 function adminSide(active) {
   const items = [["#/admin", "Dashboard"], ["#/admin/products", "Products"],
                  ["#/admin/orders", "Orders"], ["#/admin/customers", "Customers"],
-                 ["#/admin/offers", "Offers"], ["#/admin/reports", "Reports"]];
+                 ["#/admin/offers", "Offers"], ["#/admin/reviews", "Reviews"],
+                 ["#/admin/reports", "Reports"]];
   return `<nav class="side" aria-label="Admin">
     <span class="side-title">Glowora Admin</span>
     ${items.map(([h, t]) => `<a href="${h}" class="${active === t ? "active" : ""}">${t}</a>`).join("")}</nav>`;
@@ -292,7 +365,10 @@ pages.product = async (id) => {
       </div>
       <div>
         <h1>${esc(p.name)}</h1>
-        <p class="muted small">&#9733;&#9733;&#9733;&#9733;&#9734; &nbsp;Rating placeholder / Customer reviews</p>
+        <p class="rating">${p.reviews
+          ? `${stars(p.rating)} <strong>${score(p.rating)}</strong>
+             <button class="btn-link small" id="toReviews">${p.reviews} review${p.reviews === 1 ? "" : "s"}</button>`
+          : `<span class="muted small">No reviews yet</span>`}</p>
         <p class="price" style="font-size:1.7rem">${money(p.price)}</p>
         <p class="${stockClass(p.stock)}">Availability: ${stockText(p.stock)}</p>
         <h2 style="font-size:1rem;margin-top:18px">Product description</h2>
@@ -312,6 +388,10 @@ pages.product = async (id) => {
         </div>
       </div>
     </div>
+    <section id="reviewsBox" style="margin-top:36px">
+      <h2>Customer Reviews</h2>
+      ${reviewsBlock(p)}
+    </section>
     <h2 style="margin-top:36px">Related Products</h2>
     ${productGrid(p.related || [])}`;
 
@@ -326,13 +406,53 @@ pages.product = async (id) => {
     addToCart(p.id, Math.max(1, Math.min(20, +qty.value || 1)));
     toast(`${p.name} added to cart`);
   });
+  $("#toReviews")?.addEventListener("click", () =>
+    $("#reviewsBox").scrollIntoView({ behavior: "smooth", block: "start" }));
+  bindReviews(p);
 };
+
+/* Wires the review form and the Edit / Delete buttons on the product page.
+   After any change it re-renders the page, so the average updates too. */
+function bindReviews(p) {
+  const reload = () => pages.product(String(p.id));
+
+  // onSubmit hands the callback (FormData, form) and shows any error on the form
+  const bindForm = () => onSubmit("#reviewForm", async (fd, form) => {
+    const body = { rating: +fd.get("rating"), body: fd.get("body") || "" };
+    const rid = form.dataset.rid;          // set only when editing
+    if (rid) await api("/reviews/" + rid, "PUT", body);
+    else await api("/reviews", "POST", { product_id: p.id, ...body });
+    toast(rid ? "Review updated" : "Thanks for your review");
+    await reload();
+  });
+  bindForm();
+
+  $("[data-edit-review]")?.addEventListener("click", () => {
+    // my_review exists, so can_review is false and no form is on the page yet
+    $("#reviewsBox").querySelector("h2")
+      .insertAdjacentHTML("afterend", reviewForm(p.id, p.my_review));
+    const form = $("#reviewForm");
+    form.dataset.rid = p.my_review.id;
+    bindForm();
+    $("#rvCancel").addEventListener("click", reload);
+    form.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+
+  $("[data-del-review]")?.addEventListener("click", async e => {
+    const id = e.currentTarget.dataset.delReview;
+    try {
+      await api("/reviews/" + id, "DELETE");
+      toast("Review removed");
+      await reload();
+    } catch (err) { toast(err.message); }
+  });
+}
 
 pages.cart = async () => {
   const cart = store.cart, ids = Object.keys(cart).map(Number);
   if (!ids.length) {
     view.innerHTML = `<h1>Cart</h1>
-      <p class="empty">Your cart is empty.<br><br><a href="#/shop"><button>Browse products</button></a></p>`;
+      <p class="empty">Your cart is empty.<br><br><a class="cta" href="#/shop">Browse products</a></p>`;
     return;
   }
   const { items: all } = await api("/products?limit=100");
@@ -684,6 +804,7 @@ pages.admin = async (section) => {
   if (which === "orders") return adminOrders();
   if (which === "customers") return adminCustomers();
   if (which === "offers") return adminOffers();
+  if (which === "reviews") return adminReviews();
   if (which === "reports") return adminReports();
   return adminDashboard();
 };
@@ -752,6 +873,37 @@ async function adminCustomers() {
         <td>${money(c.spent)}</td><td class="small">${fmtDate(c.created)}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="empty">No customers yet.</p>`}
   </section></div>`;
+}
+
+async function adminReviews() {
+  const list = await api("/admin/reviews");
+  const avg = list.length
+    ? (list.reduce((s, r) => s + r.rating, 0) / list.length).toFixed(1) : null;
+  view.innerHTML = `<div class="with-side">${adminSide("Reviews")}<section>
+    <h1>Reviews</h1>
+    <p class="muted small">${list.length
+      ? `${list.length} review${list.length === 1 ? "" : "s"} · ${avg} stars on average`
+      : "Nothing to moderate yet."}</p>
+    ${list.length ? `<div class="scroll panel" style="padding:0"><table>
+      <thead><tr><th>Product</th><th>Rating</th><th>Review</th><th>Customer</th><th>Date</th><th></th></tr></thead>
+      <tbody>${list.map(r => `<tr>
+        <td class="small">${esc(r.product)}</td>
+        <td class="small" style="white-space:nowrap">${stars(r.rating)}</td>
+        <td class="small">${r.body ? esc(r.body) : `<span class="muted">No comment</span>`}</td>
+        <td class="small">${esc(r.name)}<br><span class="muted">${esc(r.email)}</span></td>
+        <td class="small" style="white-space:nowrap">${fmtDate(r.created)}</td>
+        <td><button class="btn-link small" data-drop="${r.id}">Delete</button></td>
+      </tr>`).join("")}</tbody></table></div>`
+      : `<p class="empty">No reviews have been written yet.</p>`}
+  </section></div>`;
+
+  $$("[data-drop]").forEach(b => b.addEventListener("click", async () => {
+    try {
+      await api("/reviews/" + b.dataset.drop, "DELETE");
+      toast("Review removed");
+      await adminReviews();
+    } catch (e) { toast(e.message); }
+  }));
 }
 
 async function adminReports() {
