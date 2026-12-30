@@ -25,6 +25,14 @@ UPLOADS.mkdir(parents=True, exist_ok=True)
 FREE_DELIVERY_OVER = 999
 DELIVERY_FEE = 49
 STATUSES = ["Placed", "Confirmed", "Processing", "Shipped", "Delivered"]
+# not a step in that line but an end state, so it is kept out of STATUSES and
+# out of the Status schema: cancelling has to return stock, so it gets its own
+# endpoint rather than riding on the status dropdown
+CANCELLED = "Cancelled"
+# a customer may only cancel before the shop has confirmed the order
+CUSTOMER_MAY_CANCEL = {"Placed"}
+# once it is in their hands, undoing it is a return, which this shop does not do
+ADMIN_MAY_NOT_CANCEL = {"Delivered", CANCELLED}
 CATEGORIES = ["Skincare", "Makeup", "Haircare", "Body Care"]
 
 Base.metadata.create_all(engine)
@@ -190,6 +198,10 @@ class Status(BaseModel):
     status: Literal["Placed", "Confirmed", "Processing", "Shipped", "Delivered"]
 
 
+class CancelIn(BaseModel):
+    reason: str = Field(default="", max_length=200)
+
+
 def token(u):
     exp = datetime.now(timezone.utc) + timedelta(hours=12)
     claims = {"sub": str(u.id), "exp": exp, "v": u.token_version}
@@ -291,11 +303,16 @@ def with_ratings(db, products):
 
 
 def has_bought(db, user_id, product_id):
-    """True when this customer has an order containing this product."""
+    """True when this customer has an order containing this product.
+
+    A cancelled order does not count: they never received it, so it earns
+    no review.
+    """
     return db.scalar(
         select(func.count(Item.id))
         .join(Order, Order.id == Item.order_id)
-        .where(Order.user_id == user_id, Item.product_id == product_id)
+        .where(Order.user_id == user_id, Item.product_id == product_id,
+               Order.status != CANCELLED)
     ) > 0
 
 
@@ -835,9 +852,13 @@ def order_detail(oid: int, user=Depends(current_user), db=Depends(get_db)):
 
 @app.get("/api/admin/dashboard")
 def dashboard(_=Depends(admin), db=Depends(get_db)):
+    live = Order.status != CANCELLED
     return {
-        "count": db.scalar(select(func.count(Order.id))),
-        "sales": db.scalar(select(func.coalesce(func.sum(Order.total), 0))),
+        "count": db.scalar(select(func.count(Order.id)).where(live)),
+        "sales": db.scalar(
+            select(func.coalesce(func.sum(Order.total), 0)).where(live)),
+        "cancelled": db.scalar(
+            select(func.count(Order.id)).where(Order.status == CANCELLED)),
         "low": db.scalar(select(func.count(Product.id)).where(needs_restock())),
         "customers": db.scalar(select(func.count(User.id)).where(User.is_admin.is_(False))),
         "orders": [order_out(o) for o in db.scalars(
@@ -863,7 +884,7 @@ def report(days: int = 14, _=Depends(admin), db=Depends(get_db)):
     rows = db.execute(
         select(func.date(Order.created).label("day"),
                func.sum(Order.total), func.count(Order.id))
-        .where(Order.created >= since)
+        .where(Order.created >= since, Order.status != CANCELLED)
         .group_by(func.date(Order.created))
         .order_by(func.date(Order.created))
     ).all()
@@ -877,7 +898,8 @@ def customers(_=Depends(admin), db=Depends(get_db)):
         select(User.id, User.name, User.email, User.phone, User.created,
                func.count(Order.id), func.coalesce(func.sum(Order.total), 0),
                User.verified)
-        .outerjoin(Order, Order.user_id == User.id)
+        .outerjoin(Order, and_(Order.user_id == User.id,
+                               Order.status != CANCELLED))
         .where(User.is_admin.is_(False))
         .group_by(User.id).order_by(User.id.desc())
     ).all()
@@ -901,9 +923,50 @@ def set_status(oid: int, d: Status, _=Depends(admin), db=Depends(get_db)):
     o = db.get(Order, oid)
     if not o:
         raise HTTPException(404, "Order not found")
+    if o.status == CANCELLED:
+        # its stock has already gone back; moving it on would sell it twice
+        raise HTTPException(400, "This order was cancelled and cannot be updated")
     o.status = d.status
     db.commit()
     return order_out(o)
+
+
+@app.post("/api/orders/{oid}/cancel")
+def cancel_order(oid: int, d: CancelIn, user=Depends(current_user), db=Depends(get_db)):
+    """Cancel an order and put its stock back.
+
+    A customer may cancel only while the order is still Placed. An admin may
+    cancel anything that is not already Delivered or Cancelled.
+    """
+    o = db.get(Order, oid)
+    if not o or (o.user_id != user.id and not user.is_admin):
+        raise HTTPException(404, "Order not found")
+
+    if o.status == CANCELLED:
+        raise HTTPException(400, "That order is already cancelled")
+    if user.is_admin:
+        if o.status in ADMIN_MAY_NOT_CANCEL:
+            raise HTTPException(400, "A delivered order cannot be cancelled")
+    elif o.status not in CUSTOMER_MAY_CANCEL:
+        raise HTTPException(
+            400, f"This order is already {o.status.lower()}, so it can no longer be "
+                 "cancelled. Please contact us and we will help.")
+
+    # put the stock back, locking each row the same way checkout does
+    for it in o.items:
+        p = db.get(Product, it.product_id, with_for_update=True)
+        if p:                      # a product deleted outright would be gone
+            p.stock += it.qty
+    o.status = CANCELLED
+    o.cancelled = datetime.now(timezone.utc)
+    o.cancel_reason = d.reason.strip()
+    db.commit()
+
+    out = order_out(o)             # read before the alert touches the session
+    # returning stock can lift a product back above its level, which clears the
+    # alert flag so the next dip warns again
+    check_stock_alerts(db, [it.product_id for it in o.items])
+    return out
 
 
 @app.get("/api/health")

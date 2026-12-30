@@ -126,6 +126,11 @@ class Order(Base):
     coupon: Mapped[str] = mapped_column(default="")
     payment: Mapped[str] = mapped_column(default="Cash on Delivery")
     status: Mapped[str] = mapped_column(default="Placed")
+    # set when the order is cancelled; TIMESTAMPTZ so the time means the same
+    # instant wherever it is read back from
+    cancelled: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), default=None)
+    cancel_reason: Mapped[str] = mapped_column(default="", server_default="")
     created: Mapped[datetime] = mapped_column(default=now, index=True)
     items: Mapped[list["Item"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
 
@@ -150,6 +155,8 @@ LATER_COLUMNS = [
     # DEFAULT FALSE: anything already low gets one email the next time its stock
     # moves, which is the point of the feature. Nothing is sent on startup.
     "ALTER TABLE products ADD COLUMN IF NOT EXISTS alerted BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancelled TIMESTAMPTZ",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancel_reason VARCHAR NOT NULL DEFAULT ''",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0",
     # DEFAULT TRUE on purpose: accounts that existed before verification was
     # added are treated as already confirmed, so nobody is locked out. New rows
