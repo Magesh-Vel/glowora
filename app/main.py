@@ -234,6 +234,25 @@ def needs_restock():
                          Product.stock < Product.low_stock_at)))
 
 
+def notify_cancelled(db, order, by_admin, owner_email):
+    """Email about a cancellation. Never raises, so it cannot undo the cancel.
+
+    The customer always gets a confirmation, even when they cancelled it
+    themselves: a Cash on Delivery order leaves no other paper trail. The
+    admins are told only when a customer did it, so they stop packing — there
+    is no point mailing an admin about their own click.
+    """
+    link = f"{mail.app_url()}/#/orders/{order['id']}"
+    if owner_email:
+        subject, body = mail.order_cancelled_customer(order, by_admin, link)
+        mail.send(owner_email, subject, body)
+    if not by_admin:
+        subject, body = mail.order_cancelled_admin(order, link)
+        for address in alert_recipients(db):
+            if address != owner_email:        # they already have the other one
+                mail.send(address, subject, body)
+
+
 def alert_recipients(db):
     """Every admin's email. Adding a second admin needs no extra setting."""
     return list(db.scalars(select(User.email).where(User.is_admin.is_(True))))
@@ -963,9 +982,12 @@ def cancel_order(oid: int, d: CancelIn, user=Depends(current_user), db=Depends(g
     db.commit()
 
     out = order_out(o)             # read before the alert touches the session
+    by_admin = user.is_admin and o.user_id != user.id
+    owner_email = db.scalar(select(User.email).where(User.id == o.user_id))
     # returning stock can lift a product back above its level, which clears the
     # alert flag so the next dip warns again
     check_stock_alerts(db, [it.product_id for it in o.items])
+    notify_cancelled(db, out, by_admin, owner_email)
     return out
 
 

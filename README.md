@@ -21,9 +21,10 @@ Run both commands from this folder: the app serves `static/` by relative path.
 
 ## Email
 
-The site sends three kinds of mail: a **confirm your email** link when somebody
-registers, a **password reset** link when somebody asks for one, and a **low
-stock** warning to every admin when a product needs restocking.
+The site sends four kinds of mail: a **confirm your email** link when somebody
+registers, a **password reset** link when somebody asks for one, a **low stock**
+warning to every admin when a product needs restocking, and a **cancellation**
+notice when an order is called off.
 
 Leave `SMTP_HOST` blank and no mail is sent: each one is printed to the terminal
 and written to `outbox/`, which is enough to develop against — open the file and
@@ -105,6 +106,13 @@ Every product carries `rating` (a one-decimal average, or `null`) and `reviews` 
   and out of the `Status` schema: it is an end state, not a step, and it needs its
   own endpoint because the stock has to go back. A cancelled order cannot be moved
   on again, or the same stock would be sold twice.
+- **Cancelling emails both sides, as appropriate.** The customer always gets a
+  confirmation, even when they cancelled it themselves, because a Cash on Delivery
+  order leaves no other paper trail; the wording switches between *You cancelled*
+  and *We have cancelled* to match. Every admin is told only when a customer did
+  it, so nobody keeps packing it — there is no point mailing an admin about their
+  own click. An admin cancelling their own order gets the customer confirmation
+  and nothing else.
 - **Cancelled orders do not count as business.** They are left out of the dashboard
   totals, the sales report and each customer's spend, and they no longer earn the
   right to review the product. The dashboard says how many it left out, so the
