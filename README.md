@@ -33,7 +33,7 @@ Run both commands from this folder: the app serves `static/` by relative path.
 | Orders | `#/orders`, `#/orders/:id` | History table and a status timeline per order |
 | Wishlist | `#/wishlist` | Saved products |
 | Addresses | `#/addresses` | Saved delivery addresses |
-| Admin | `#/admin/...` | Dashboard, products, orders, customers, offers, reviews, reports |
+| Admin | `#/admin/...` | Dashboard, products, orders, customers, offers, reviews, stock alerts, reports |
 
 ## API
 
@@ -49,12 +49,13 @@ that is not public.
 | Offers | `GET /api/offers`, `GET /api/offers/check` |
 | Orders | `POST/GET /api/orders`, `GET /api/orders/{id}` |
 | Reviews | `GET /api/products/{id}/reviews`, `POST /api/reviews`, `PUT/DELETE /api/reviews/{id}` |
-| Admin | `/api/admin/dashboard`, `/report`, `/customers`, `/products`, `/offers`, `/reviews`, `PATCH /api/admin/orders/{id}` |
+| Admin | `/api/admin/dashboard`, `/report`, `/customers`, `/products`, `/offers`, `/reviews`, `/alerts`, `PATCH /api/admin/orders/{id}` |
 | Products (admin) | `POST/PUT/DELETE /api/products`, `POST /api/upload` |
 
 `GET /api/products` returns `{"items": [...], "total": n}` and accepts
 `q`, `category`, `sort`, `min_price`, `max_price`, `availability`, `limit`, `offset`.
 Every product carries `rating` (a one-decimal average, or `null`) and `reviews` (a count).
+`low_stock_at` is admin-only and never appears in a shopper-facing reply.
 
 ## How some things work
 
@@ -75,6 +76,13 @@ Every product carries `rating` (a one-decimal average, or `null`) and `reviews` 
   product, checked on the server; one review per customer per product, enforced by
   a unique constraint. Authors may edit or delete their own; an admin may delete any
   from `#/admin/reviews`. Averages are computed in SQL, never in the browser.
+- **Low stock alerts** use each product's own `low_stock_at` level, set with
+  *Alert me below* on the Products page and 10 by default. `#/admin/alerts` lists
+  everything at or under its level, most urgent first, and the admin menu carries a
+  count badge. A level of 0 switches the alert off, but zero stock is always listed.
+- **New columns** are added by `migrate()` in `app/db.py`, which runs at start-up.
+  `create_all()` only ever makes missing tables, so a column added later needs an
+  `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`. Each statement is safe to re-run.
 - **Uploads** accept JPG/PNG/WEBP/GIF up to 2 MB, are renamed randomly and land in
   `static/uploads/`.
 
@@ -87,5 +95,5 @@ the URL as `postgresql+psycopg2://`.
 ## Not built
 
 Online payment of any kind — Cash on Delivery is the only method, and the API
-rejects every other payment value. Also email delivery (verification, password
-reset) and stock alerts.
+rejects every other payment value. Also email delivery (verification and
+password reset), so stock alerts appear in the admin area rather than by email.

@@ -32,6 +32,8 @@ a:hover{text-decoration:underline}
 .cart-link.active{color:var(--plum);font-weight:600}
 .badge{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;
   background:var(--plum);color:#fff;font-size:.74rem;line-height:20px;text-align:center}
+.badge-bad{background:var(--bad)}
+.side a.active .badge-bad{background:var(--white);color:var(--bad)}
 .burger{display:none;margin-left:auto;background:none;border:1px solid var(--line);
   color:var(--ink);font-size:1.1rem;padding:6px 11px}
 
@@ -236,6 +238,6 @@ tbody tr:last-child td{border-bottom:0}
   .filters summary{padding:10px 0}
   td a,.crumb a,.site-foot a,.brand{display:inline-flex;align-items:center;min-height:44px}
   /* text links clear WCAG's 24px minimum without making every card taller */
-  .product h3 a,.line a,main p > a{display:inline-block;padding:3px 0}
+  .product h3 a,.line a,main p > a,.stat a{display:inline-block;padding:3px 0}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}

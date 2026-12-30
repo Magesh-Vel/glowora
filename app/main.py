@@ -7,9 +7,9 @@ from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import select, func, delete
+from sqlalchemy import select, func, delete, or_, and_, case
 from .db import (Base, engine, Session, User, Product, Order, Item,
-                 Address, Wishlist, Offer, Review)
+                 Address, Wishlist, Offer, Review, migrate)
 
 SECRET = os.environ["SECRET_KEY"]
 if len(SECRET) < 32:
@@ -26,6 +26,7 @@ STATUSES = ["Placed", "Confirmed", "Processing", "Shipped", "Delivered"]
 CATEGORIES = ["Skincare", "Makeup", "Haircare", "Body Care"]
 
 Base.metadata.create_all(engine)
+migrate()  # adds columns that arrived after the tables were first created
 app = FastAPI(title="Glowora API", version="1.0")
 
 
@@ -105,6 +106,7 @@ class ProductIn(BaseModel):
     stock: int = Field(ge=0, le=1_000_000)
     image: str = ""
     active: bool = True
+    low_stock_at: int = Field(default=10, ge=0, le=10_000)
 
 
 class AddressIn(BaseModel):
@@ -172,6 +174,23 @@ def token(u):
 
 def row(o):
     return {c.name: getattr(o, c.name) for c in o.__table__.columns}
+
+
+# the reorder level is the shop's own business, so it stays out of public replies
+def shop_row(p):
+    return {k: v for k, v in row(p).items() if k != "low_stock_at"}
+
+
+def needs_restock():
+    """Out of stock, or below this product's own alert level.
+
+    A level of 0 switches the warning off, but something at zero stock is
+    always worth flagging.
+    """
+    return and_(Product.active.is_(True),
+                or_(Product.stock == 0,
+                    and_(Product.low_stock_at > 0,
+                         Product.stock < Product.low_stock_at)))
 
 
 def order_out(o):
@@ -280,7 +299,7 @@ def products(q: str = "", category: str = "", sort: str = "",
     s = s.order_by({"low": Product.price, "high": Product.price.desc(),
                     "name": Product.name}.get(sort, Product.id))
     s = s.limit(max(1, min(limit, 100))).offset(max(0, offset))
-    return {"items": with_ratings(db, [row(p) for p in db.scalars(s)]), "total": total}
+    return {"items": with_ratings(db, [shop_row(p) for p in db.scalars(s)]), "total": total}
 
 
 @app.get("/api/products/{pid}")
@@ -300,8 +319,8 @@ def product_detail(pid: int, user=Depends(maybe_user), db=Depends(get_db)):
     mine = next((r for r, _ in reviews if user and r.user_id == user.id), None)
     bought = bool(user) and has_bought(db, user.id, pid)
 
-    return row(p) | stats | {
-        "related": with_ratings(db, [row(r) for r in related]),
+    return shop_row(p) | stats | {
+        "related": with_ratings(db, [shop_row(r) for r in related]),
         "review_list": [review_out(r, n) for r, n in reviews],
         "my_review": row(mine) if mine else None,
         "bought": bought,
@@ -429,7 +448,7 @@ def get_wishlist(user=Depends(current_user), db=Depends(get_db)):
     s = (select(Product).join(Wishlist, Wishlist.product_id == Product.id)
          .where(Wishlist.user_id == user.id, Product.active.is_(True))
          .order_by(Wishlist.id.desc()))
-    return with_ratings(db, [row(p) for p in db.scalars(s)])
+    return with_ratings(db, [shop_row(p) for p in db.scalars(s)])
 
 
 @app.post("/api/wishlist/{pid}")
@@ -603,12 +622,22 @@ def dashboard(_=Depends(admin), db=Depends(get_db)):
     return {
         "count": db.scalar(select(func.count(Order.id))),
         "sales": db.scalar(select(func.coalesce(func.sum(Order.total), 0))),
-        "low": db.scalar(select(func.count(Product.id)).where(
-            Product.stock < 10, Product.active.is_(True))),
+        "low": db.scalar(select(func.count(Product.id)).where(needs_restock())),
         "customers": db.scalar(select(func.count(User.id)).where(User.is_admin.is_(False))),
         "orders": [order_out(o) for o in db.scalars(
             select(Order).order_by(Order.id.desc()).limit(20))],
     }
+
+
+@app.get("/api/admin/alerts")
+def stock_alerts(_=Depends(admin), db=Depends(get_db)):
+    """Products that are out of stock or below their alert level, worst first."""
+    s = (select(Product).where(needs_restock())
+         .order_by(Product.stock, Product.name))
+    items = [row(p) for p in db.scalars(s)]
+    out = sum(1 for p in items if p["stock"] == 0)
+    return {"items": items, "out_of_stock": out,
+            "low": len(items) - out, "total": len(items)}
 
 
 @app.get("/api/admin/report")

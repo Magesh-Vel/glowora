@@ -37,6 +37,8 @@ class Product(Base):
     stock: Mapped[int]
     image: Mapped[str] = mapped_column(default="")
     active: Mapped[bool] = mapped_column(default=True)
+    # warn the admin once stock falls below this; 0 turns the warning off
+    low_stock_at: Mapped[int] = mapped_column(default=10, server_default="10")
 
 class Address(Base):
     __tablename__ = "addresses"
@@ -105,3 +107,18 @@ class Item(Base):
     image: Mapped[str] = mapped_column(default="")
 
 Index("ix_orders_user_created", Order.user_id, Order.created.desc())
+
+
+# create_all() makes missing tables but never alters a table that already
+# exists, so columns added after the first run need this. Each statement is
+# written to be safe to run again, which is why it can run on every start.
+LATER_COLUMNS = [
+    "ALTER TABLE products ADD COLUMN IF NOT EXISTS low_stock_at INTEGER NOT NULL DEFAULT 10",
+]
+
+
+def migrate():
+    from sqlalchemy import text
+    with engine.begin() as c:
+        for sql in LATER_COLUMNS:
+            c.execute(text(sql))

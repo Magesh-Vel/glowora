@@ -68,6 +68,8 @@ function toast(msg) {
 }
 const stockClass = s => s === 0 ? "stock-out" : s < 10 ? "stock-low" : "stock-in";
 const stockText = s => s === 0 ? "Out of stock" : s < 10 ? `Only ${s} left` : "In stock";
+// admin view: is this product below its own alert level? (0 means the alert is off)
+const lowStock = p => p.stock === 0 || (p.low_stock_at > 0 && p.stock < p.low_stock_at);
 const thumb = p => p.image
   ? `<div class="thumb"><img src="${esc(p.image)}" alt="${esc(p.name)}" loading="lazy"></div>`
   : `<div class="thumb muted small">PRODUCT IMAGE</div>`;
@@ -214,14 +216,23 @@ function accountSide(active) {
     ${items.map(([h, t]) => `<a href="${h}" class="${active === t ? "active" : ""}">${t}</a>`).join("")}
     <button class="btn-link" data-logout style="text-align:left">Log out</button></nav>`;
 }
+// how many products need restocking; refreshed whenever an admin page loads
+let alertCount = 0;
+async function refreshAlertCount() {
+  try { alertCount = (await api("/admin/alerts")).total; }
+  catch { alertCount = 0; }
+}
+
 function adminSide(active) {
   const items = [["#/admin", "Dashboard"], ["#/admin/products", "Products"],
                  ["#/admin/orders", "Orders"], ["#/admin/customers", "Customers"],
                  ["#/admin/offers", "Offers"], ["#/admin/reviews", "Reviews"],
-                 ["#/admin/reports", "Reports"]];
+                 ["#/admin/alerts", "Stock Alerts"], ["#/admin/reports", "Reports"]];
   return `<nav class="side" aria-label="Admin">
     <span class="side-title">Glowora Admin</span>
-    ${items.map(([h, t]) => `<a href="${h}" class="${active === t ? "active" : ""}">${t}</a>`).join("")}</nav>`;
+    ${items.map(([h, t]) => `<a href="${h}" class="${active === t ? "active" : ""}">${t}${
+      t === "Stock Alerts" && alertCount
+        ? ` <span class="badge badge-bad">${alertCount}</span>` : ""}</a>`).join("")}</nav>`;
 }
 const timeline = status => `<ul class="timeline">${STATUSES.map((s, i) =>
   `<li class="${i <= STATUSES.indexOf(status) ? "done" : ""}">${s}</li>`).join("")}</ul>`;
@@ -799,6 +810,8 @@ function adminGuard() {
 pages.admin = async (section) => {
   if (!adminGuard()) return;
   const which = section || "dashboard";
+  await refreshAlertCount();   // so the menu badge is right on every admin page
+  if (which === "alerts") return adminAlerts();
   if (which === "dashboard") return adminDashboard();
   if (which === "products") return adminProducts();
   if (which === "orders") return adminOrders();
@@ -816,7 +829,8 @@ async function adminDashboard() {
     <div class="stats">
       <div class="stat"><div class="k">Orders</div><div class="v">${d.count}</div></div>
       <div class="stat"><div class="k">Sales</div><div class="v">${money(d.sales)}</div></div>
-      <div class="stat"><div class="k">Low stock</div><div class="v">${d.low}</div></div>
+      <div class="stat"><div class="k">Low stock</div><div class="v">${d.low}</div>
+        ${d.low ? `<a class="small" href="#/admin/alerts">See what to restock &rarr;</a>` : ""}</div>
       <div class="stat"><div class="k">Customers</div><div class="v">${d.customers}</div></div>
     </div>
     <h2>Recent Orders</h2>
@@ -872,6 +886,37 @@ async function adminCustomers() {
         <td class="small">${esc(c.phone || "—")}</td><td>${c.orders}</td>
         <td>${money(c.spent)}</td><td class="small">${fmtDate(c.created)}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="empty">No customers yet.</p>`}
+  </section></div>`;
+}
+
+async function adminAlerts() {
+  const d = await api("/admin/alerts");
+  const urgency = p => p.stock === 0
+    ? `<span class="pill bad">Out of stock</span>`
+    : `<span class="pill warn">${p.stock} left</span>`;
+  view.innerHTML = `<div class="with-side">${adminSide("Stock Alerts")}<section>
+    <h1>Stock Alerts</h1>
+    ${d.total
+      ? `<p class="muted small">${d.out_of_stock} out of stock · ${d.low} running low.
+           Most urgent first.</p>
+         <div class="scroll panel" style="padding:0"><table>
+           <thead><tr><th>Product</th><th>Category</th><th>Stock</th>
+             <th>Alert below</th><th>Status</th><th></th></tr></thead>
+           <tbody>${d.items.map(p => `<tr>
+             <td><div class="row" style="gap:10px;flex-wrap:nowrap">
+               <span style="width:40px;flex:0 0 40px">${thumb(p)}</span>
+               <span>${esc(p.name)}</span></div></td>
+             <td class="small">${esc(p.category)}</td>
+             <td><strong>${p.stock}</strong></td>
+             <td class="small muted">${p.low_stock_at || "off"}</td>
+             <td>${urgency(p)}</td>
+             <td><a class="small" href="#/admin/products">Restock &rarr;</a></td>
+           </tr>`).join("")}</tbody></table></div>`
+      : `<p class="empty">Every product is above its alert level. Nothing to restock.</p>`}
+    <p class="small muted" style="margin-top:16px">
+      Set each product's level with <strong>Alert me below</strong> on the
+      <a href="#/admin/products">Products</a> page. A level of 0 switches the alert off,
+      but anything at zero stock is always listed.</p>
   </section></div>`;
 }
 
@@ -988,8 +1033,8 @@ async function adminProducts() {
           <span>${esc(p.name)}</span></div></td>
         <td>${esc(p.category)}</td><td>${money(p.price)}</td>
         <td>${p.stock} /
-          <span class="pill ${!p.active ? "bad" : p.stock === 0 ? "bad" : p.stock < 10 ? "warn" : "ok"}">
-          ${!p.active ? "Hidden" : p.stock === 0 ? "Out of stock" : p.stock < 10 ? "Low stock" : "Active"}</span></td>
+          <span class="pill ${!p.active ? "bad" : p.stock === 0 ? "bad" : lowStock(p) ? "warn" : "ok"}">
+          ${!p.active ? "Hidden" : p.stock === 0 ? "Out of stock" : lowStock(p) ? "Low stock" : "Active"}</span></td>
         <td><button class="btn-link small" data-edit="${p.id}">Edit</button>
           ${p.active ? `<button class="btn-link small" data-hide="${p.id}">Hide</button>` : ""}</td>
       </tr>`).join("")}</tbody></table></div>` : `<p class="empty">No products matched.</p>`}
@@ -1006,6 +1051,9 @@ async function adminProducts() {
         <div class="form-grid">
           <div><label for="fPrice">Price</label><input id="fPrice" name="price" type="number" min="1" required></div>
           <div><label for="fStock">Stock quantity</label><input id="fStock" name="stock" type="number" min="0" required></div>
+          <div><label for="fLow">Alert me below</label>
+            <input id="fLow" name="low_stock_at" type="number" min="0" max="10000" value="10" required>
+            <span class="small muted">0 turns the alert off</span></div>
         </div>
         <label for="fFile">Product image upload</label>
         <input id="fFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
@@ -1028,6 +1076,7 @@ async function adminProducts() {
   };
   const reset = () => {
     editing = null; form.reset(); setImage("");
+    form.elements.low_stock_at.value = 10;
     $("#formTitle").textContent = "Add / Edit Product";
   };
 
@@ -1051,6 +1100,7 @@ async function adminProducts() {
     form.elements.description.value = p.description;
     form.elements.price.value = p.price;
     form.elements.stock.value = p.stock;
+    form.elements.low_stock_at.value = p.low_stock_at;
     setImage(p.image);
     $("#formPanel").scrollIntoView({ behavior: "smooth", block: "center" });
   }));
@@ -1075,6 +1125,7 @@ async function adminProducts() {
         name: fd.get("name"), category: fd.get("category"),
         description: fd.get("description") || "",
         price: +fd.get("price"), stock: +fd.get("stock"),
+        low_stock_at: +fd.get("low_stock_at"),
         image: fd.get("image") || "", active: true,
       };
       await api("/products" + (editing ? "/" + editing : ""), editing ? "PUT" : "POST", body);
