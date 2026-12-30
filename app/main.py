@@ -201,9 +201,13 @@ def row(o):
     return {c.name: getattr(o, c.name) for c in o.__table__.columns}
 
 
-# the reorder level is the shop's own business, so it stays out of public replies
+# the reorder level and the alert flag are the shop's own business,
+# so they stay out of public replies
+SHOP_HIDDEN = {"low_stock_at", "alerted"}
+
+
 def shop_row(p):
-    return {k: v for k, v in row(p).items() if k != "low_stock_at"}
+    return {k: v for k, v in row(p).items() if k not in SHOP_HIDDEN}
 
 
 def needs_restock():
@@ -216,6 +220,50 @@ def needs_restock():
                 or_(Product.stock == 0,
                     and_(Product.low_stock_at > 0,
                          Product.stock < Product.low_stock_at)))
+
+
+def alert_recipients(db):
+    """Every admin's email. Adding a second admin needs no extra setting."""
+    return list(db.scalars(select(User.email).where(User.is_admin.is_(True))))
+
+
+def check_stock_alerts(db, product_ids):
+    """Email the admins about products that have just dropped too low.
+
+    Call this after stock has been committed. A product is reported once per
+    dip: `alerted` is set when the alert is raised and cleared when the product
+    is restocked above its level, which arms the warning again. Without that
+    flag every later order on the same product would send another email.
+    """
+    if not product_ids:
+        return
+    products = db.scalars(select(Product).where(Product.id.in_(set(product_ids)))).all()
+    low = select(Product.id).where(needs_restock(), Product.id.in_(set(product_ids)))
+    low_ids = set(db.scalars(low))
+
+    fresh = []
+    for p in products:
+        if p.id in low_ids and not p.alerted:
+            p.alerted = True
+            fresh.append({"name": p.name, "stock": p.stock,
+                          "low_stock_at": p.low_stock_at})
+        elif p.id not in low_ids and p.alerted:
+            p.alerted = False          # restocked, so warn again next time
+    db.commit()
+
+    if not fresh:
+        return
+    subject, body = mail.low_stock_email(
+        fresh, f"{mail.app_url()}/#/admin/alerts")
+    for address in alert_recipients(db):
+        # mail.send never raises, so a mail problem cannot fail the order.
+        # The flag is already set at this point, which is deliberate: it means
+        # "an alert has been raised for this dip", not "it reached an inbox".
+        # mail.send always writes a copy to outbox/ when it cannot deliver, and
+        # the product stays on the Stock Alerts page either way, so nothing is
+        # lost; gating the flag on delivery would re-send on every later order
+        # whenever SMTP_HOST is blank, which is the normal way to develop.
+        mail.send(address, subject, body)
 
 
 def order_out(o):
@@ -493,7 +541,9 @@ def add_product(d: ProductIn, _=Depends(admin), db=Depends(get_db)):
     p = Product(**d.model_dump())
     db.add(p)
     db.commit()
-    return row(p)
+    out = row(p)
+    check_stock_alerts(db, [p.id])
+    return out
 
 
 @app.put("/api/products/{pid}")
@@ -504,7 +554,10 @@ def edit_product(pid: int, d: ProductIn, _=Depends(admin), db=Depends(get_db)):
     for k, v in d.model_dump().items():
         setattr(p, k, v)
     db.commit()
-    return row(p)
+    out = row(p)
+    # covers restocking too: that clears the flag so the next dip warns again
+    check_stock_alerts(db, [p.id])
+    return out
 
 
 @app.delete("/api/products/{pid}")
@@ -759,7 +812,9 @@ def place_order(d: OrderIn, user=Depends(current_user), db=Depends(get_db)):
     order.coupon = offer.code if offer else ""
     db.add(order)
     db.commit()
-    return order_out(order)
+    out = order_out(order)      # read before the alert touches the session
+    check_stock_alerts(db, [line.product_id for line in d.items])
+    return out
 
 
 @app.get("/api/orders")

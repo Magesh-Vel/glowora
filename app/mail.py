@@ -85,6 +85,43 @@ def send(to: str, subject: str, body: str) -> bool:
         return False
 
 
+def low_stock_email(products: list, link: str) -> tuple[str, str]:
+    """products: dicts with name, stock and low_stock_at. One email, any number."""
+    out = [p for p in products if p["stock"] == 0]
+    if len(products) == 1:
+        p = products[0]
+        subject = (f"Out of stock: {p['name']}" if p["stock"] == 0
+                   else f"Low stock: {p['name']} ({p['stock']} left)")
+    else:
+        subject = f"{len(products)} products need restocking"
+        if out:
+            subject += f" ({len(out)} out of stock)"
+
+    lines = []
+    for p in sorted(products, key=lambda x: x["stock"]):
+        if p["stock"] == 0:
+            lines.append(f"  - {p['name']}: OUT OF STOCK")
+        else:
+            lines.append(f"  - {p['name']}: {p['stock']} left"
+                         f" (alert level {p['low_stock_at']})")
+
+    body = f"""Hello,
+
+{'This product needs' if len(products) == 1 else 'These products need'} restocking:
+
+{chr(10).join(lines)}
+
+Update stock here:
+{link}
+
+You get this once per product. Restocking it above its alert level arms the
+warning again. To change a level, edit the product and set "Alert me below".
+
+— Glowora
+"""
+    return subject, body
+
+
 def verify_email(name: str, link: str, hours: int) -> tuple[str, str]:
     subject = "Confirm your Glowora email"
     body = f"""Hello {name},
