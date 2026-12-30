@@ -29,6 +29,8 @@ class User(Base):
     created: Mapped[datetime] = mapped_column(default=now)
     # bumped whenever the password changes, which retires every token issued before
     token_version: Mapped[int] = mapped_column(default=0, server_default="0")
+    # new sign-ups start False; see migrate() for why the column default is True
+    verified: Mapped[bool] = mapped_column(default=False, server_default="true")
 
 class Product(Base):
     __tablename__ = "products"
@@ -85,6 +87,16 @@ class PasswordReset(Base):
     used: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=None)
 
 
+class EmailVerification(Base):
+    __tablename__ = "email_verifications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(unique=True, index=True)
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=None)
+
+
 class Review(Base):
     __tablename__ = "reviews"
     # one review per customer per product; the API also checks they bought it
@@ -133,6 +145,10 @@ Index("ix_orders_user_created", Order.user_id, Order.created.desc())
 LATER_COLUMNS = [
     "ALTER TABLE products ADD COLUMN IF NOT EXISTS low_stock_at INTEGER NOT NULL DEFAULT 10",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0",
+    # DEFAULT TRUE on purpose: accounts that existed before verification was
+    # added are treated as already confirmed, so nobody is locked out. New rows
+    # are inserted with False explicitly, from the model default above.
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT TRUE",
     # Reset timestamps must carry their zone. Only runs where the column is
     # still the old zone-less kind, and reads the old values back in the zone
     # the server actually wrote them in.
