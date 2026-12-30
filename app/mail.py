@@ -85,6 +85,80 @@ def send(to: str, subject: str, body: str) -> bool:
         return False
 
 
+def _money(n) -> str:
+    """Match the site: INR with Indian digit grouping, e.g. INR 1,24,500."""
+    n = int(n or 0)
+    s = str(abs(n))
+    if len(s) > 3:                       # last three, then pairs, Indian style
+        head, tail = s[:-3], s[-3:]
+        parts = []
+        while len(head) > 2:
+            parts.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            parts.insert(0, head)
+        s = ",".join(parts + [tail])
+    return f"INR {'-' if n < 0 else ''}{s}"
+
+
+def _order_lines(order: dict) -> str:
+    rows = [f"  - {i['name']} x{i['qty']}  {_money(i['price'] * i['qty'])}"
+            for i in order.get("items", [])]
+    rows.append(f"  Total: {_money(order.get('total'))}")
+    return "\n".join(rows)
+
+
+def order_cancelled_customer(order: dict, by_admin: bool, link: str) -> tuple[str, str]:
+    """Confirmation to the person whose order it is, whoever cancelled it."""
+    ref = f"GLW-{order['id']}"
+    subject = f"Your Glowora order {ref} has been cancelled"
+    opening = ("We have cancelled this order:" if by_admin
+               else "You cancelled this order:")
+    reason = order.get("cancel_reason") or ""
+    body = f"""Hello {order.get('name') or 'there'},
+
+{opening}
+
+Order {ref}
+{_order_lines(order)}
+{f"{chr(10)}Reason given: {reason}{chr(10)}" if reason else ""}
+Nothing is owed. This order was Cash on Delivery, so no payment was ever
+taken and there is nothing to refund.
+
+You can see it here:
+{link}
+
+{"If this was not what you expected, please reply to this email and we will help."
+ if by_admin else "Changed your mind again? You are welcome to order any time."}
+
+— Glowora
+"""
+    return subject, body
+
+
+def order_cancelled_admin(order: dict, link: str) -> tuple[str, str]:
+    """Tells the shop a customer called an order off, so nobody keeps packing it."""
+    ref = f"GLW-{order['id']}"
+    subject = f"Customer cancelled order {ref}"
+    reason = order.get("cancel_reason") or ""
+    body = f"""Hello,
+
+A customer has cancelled their own order. Do not pack it.
+
+Order {ref}
+Customer: {order.get('name') or 'Customer'} ({order.get('phone') or 'no phone'})
+{_order_lines(order)}
+{f"{chr(10)}Reason given: {reason}{chr(10)}" if reason else ""}
+The items have already gone back into stock, so there is nothing to adjust.
+
+Open the order:
+{link}
+
+— Glowora
+"""
+    return subject, body
+
+
 def low_stock_email(products: list, link: str) -> tuple[str, str]:
     """products: dicts with name, stock and low_stock_at. One email, any number."""
     out = [p for p in products if p["stock"] == 0]
