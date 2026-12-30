@@ -44,6 +44,9 @@ class Product(Base):
     active: Mapped[bool] = mapped_column(default=True)
     # warn the admin once stock falls below this; 0 turns the warning off
     low_stock_at: Mapped[int] = mapped_column(default=10, server_default="10")
+    # True once an email has gone out about this dip, so a second order does not
+    # send a second email. Restocking above the level sets it back to False.
+    alerted: Mapped[bool] = mapped_column(default=False, server_default="false")
 
 class Address(Base):
     __tablename__ = "addresses"
@@ -144,6 +147,9 @@ Index("ix_orders_user_created", Order.user_id, Order.created.desc())
 # written to be safe to run again, which is why it can run on every start.
 LATER_COLUMNS = [
     "ALTER TABLE products ADD COLUMN IF NOT EXISTS low_stock_at INTEGER NOT NULL DEFAULT 10",
+    # DEFAULT FALSE: anything already low gets one email the next time its stock
+    # moves, which is the point of the feature. Nothing is sent on startup.
+    "ALTER TABLE products ADD COLUMN IF NOT EXISTS alerted BOOLEAN NOT NULL DEFAULT FALSE",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0",
     # DEFAULT TRUE on purpose: accounts that existed before verification was
     # added are treated as already confirmed, so nobody is locked out. New rows

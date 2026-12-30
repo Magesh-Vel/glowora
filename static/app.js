@@ -1028,11 +1028,16 @@ async function adminAlerts() {
              <td class="small">${esc(p.category)}</td>
              <td><strong>${p.stock}</strong></td>
              <td class="small muted">${p.low_stock_at || "off"}</td>
-             <td>${urgency(p)}</td>
+             <td>${urgency(p)}${p.alerted
+               ? ` <span class="small muted">· emailed</span>` : ""}</td>
              <td><a class="small" href="#/admin/products">Restock &rarr;</a></td>
            </tr>`).join("")}</tbody></table></div>`
       : `<p class="empty">Every product is above its alert level. Nothing to restock.</p>`}
     <p class="small muted" style="margin-top:16px">
+      Every admin is emailed the moment a product first drops to zero or below its
+      level — once per product, not on every order. Restocking it above the level
+      arms the warning again.</p>
+    <p class="small muted">
       Set each product's level with <strong>Alert me below</strong> on the
       <a href="#/admin/products">Products</a> page. A level of 0 switches the alert off,
       but anything at zero stock is always listed.</p>

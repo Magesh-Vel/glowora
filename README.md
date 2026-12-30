@@ -21,14 +21,15 @@ Run both commands from this folder: the app serves `static/` by relative path.
 
 ## Email
 
-The site sends two kinds of mail: a **confirm your email** link when somebody
-registers, and a **password reset** link when somebody asks for one.
+The site sends three kinds of mail: a **confirm your email** link when somebody
+registers, a **password reset** link when somebody asks for one, and a **low
+stock** warning to every admin when a product needs restocking.
 
-Leave `SMTP_HOST` blank and no mail is sent: both are printed to the terminal and
-written to `outbox/`, which is enough to develop against — open the file and click
-the link. Fill the `SMTP_*` values in `.env` to send for real; Gmail needs an
+Leave `SMTP_HOST` blank and no mail is sent: each one is printed to the terminal
+and written to `outbox/`, which is enough to develop against — open the file and
+click the link. Fill the `SMTP_*` values in `.env` to send for real; Gmail needs an
 **App Password**, not your normal one. Set `APP_URL` to wherever the site is
-reachable, since both links are built from it. Sending uses Python's built-in
+reachable, since every link is built from it. Sending uses Python's built-in
 `smtplib`, so there is no extra package, and a mail failure never breaks the
 request or reveals whether an address is registered.
 
@@ -97,6 +98,15 @@ Every product carries `rating` (a one-decimal average, or `null`) and `reviews` 
   *Alert me below* on the Products page and 10 by default. `#/admin/alerts` lists
   everything at or under its level, most urgent first, and the admin menu carries a
   count badge. A level of 0 switches the alert off, but zero stock is always listed.
+- **Low stock emails** go to every admin the moment a product first drops to zero
+  or below its level, whether that was a customer's order, a stock edit or a level
+  change. One email covers every product in the same order, worst first.
+  `products.alerted` stops it nagging: it is set when the alert is raised and
+  cleared when the product is restocked above its level, which arms it again.
+  The flag means "an alert was raised", not "it reached an inbox" — gating it on
+  delivery would re-send on every later order whenever `SMTP_HOST` is blank. If
+  mail is down the copy still lands in `outbox/` and the product stays on the
+  Stock Alerts page, so nothing is lost.
 - **New columns** are added by `migrate()` in `app/db.py`, which runs at start-up.
   `create_all()` only ever makes missing tables, so a column added later needs an
   `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`. Each statement is safe to re-run.
@@ -131,5 +141,4 @@ the URL as `postgresql+psycopg2://`.
 ## Not built
 
 Online payment of any kind — Cash on Delivery is the only method, and the API
-rejects every other payment value. Also stock alerts by email: those appear in the
-admin area instead.
+rejects every other payment value.
