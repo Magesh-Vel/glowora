@@ -1,12 +1,12 @@
 import os, hashlib, hmac, secrets, re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 import jwt
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import select, func, delete, or_, and_
 from .db import (Base, engine, Session, User, Product, Order, Item,
                  Address, Wishlist, Offer, Review, PasswordReset, migrate)
@@ -23,11 +23,14 @@ UPLOADS.mkdir(parents=True, exist_ok=True)
 
 FREE_DELIVERY_OVER = 999
 DELIVERY_FEE = 49
+# an order walks this line one step at a time and never turns back
 STATUSES = ["Placed", "Confirmed", "Processing", "Shipped", "Delivered"]
 # not a step in that line but an end state, so it is kept out of STATUSES and
 # out of the Status schema: cancelling has to return stock, so it gets its own
 # endpoint rather than riding on the status dropdown
 CANCELLED = "Cancelled"
+# a retry or a second tab can send one checkout twice; treat a repeat as the same order
+DUPLICATE_WINDOW = timedelta(seconds=30)
 # a customer may only cancel before the shop has confirmed the order
 CUSTOMER_MAY_CANCEL = {"Placed"}
 # once it is in their hands, undoing it is a return, which this shop does not do
@@ -87,9 +90,54 @@ def admin(user=Depends(current_user)):
 
 # ---------- schemas ----------
 
+# Shared field rules. They live here so every form agrees on what "a name"
+# or "a phone number" means, instead of each model inventing its own.
+
+PHONE_RE = re.compile(r"[6-9]\d{9}")      # Indian mobile: 10 digits, starts 6-9
+MAX_PASSWORD = 128                        # long enough for any passphrase
+MAX_QTY = 20                              # most of one product in one order
+
+
+def not_blank(label):
+    """Trim the text and refuse it if nothing is left.
+
+    min_length=1 alone lets "   " through, because a space is a character.
+    """
+    def check(v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError(f"{label} cannot be blank")
+        return v
+    return check
+
+
+def tidy(v: str) -> str:
+    """Trim a field that is allowed to be empty."""
+    return v.strip()
+
+
+def real_phone(v: str) -> str:
+    v = v.strip()
+    if not PHONE_RE.fullmatch(v):
+        raise ValueError("Enter a 10-digit mobile number starting with 6, 7, 8 or 9")
+    return v
+
+
+def phone_or_blank(v: str) -> str:
+    """Profile phone is optional, but a given one must still be real."""
+    v = v.strip()
+    return real_phone(v) if v else v
+
+
+Name = Annotated[str, AfterValidator(not_blank("Name"))]
+Phone = Annotated[str, AfterValidator(real_phone)]
+OptPhone = Annotated[str, AfterValidator(phone_or_blank)]
+Tidy = Annotated[str, AfterValidator(tidy)]
+
+
 class Login(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=8)
+    password: str = Field(min_length=8, max_length=MAX_PASSWORD)
 
     @field_validator("email")
     @classmethod
@@ -98,17 +146,17 @@ class Login(BaseModel):
 
 
 class Register(Login):
-    name: str = Field(min_length=1, max_length=80)
+    name: Name = Field(min_length=1, max_length=80)
 
 
 class ProfileIn(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
-    phone: str = Field(default="", max_length=20)
+    name: Name = Field(min_length=1, max_length=80)
+    phone: OptPhone = Field(default="", max_length=20)
 
 
 class PasswordIn(BaseModel):
-    current: str = Field(min_length=8)
-    new: str = Field(min_length=8)
+    current: str = Field(min_length=8, max_length=MAX_PASSWORD)
+    new: str = Field(min_length=8, max_length=MAX_PASSWORD)
 
 
 class ForgotIn(BaseModel):
@@ -122,11 +170,11 @@ class ForgotIn(BaseModel):
 
 class ResetIn(BaseModel):
     token: str = Field(min_length=20, max_length=200)
-    password: str = Field(min_length=8)
+    password: str = Field(min_length=8, max_length=MAX_PASSWORD)
 
 
 class ProductIn(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
+    name: Name = Field(min_length=1, max_length=120)
     category: Literal["Skincare", "Makeup", "Haircare", "Body Care"]
     description: str = ""
     price: int = Field(gt=0, le=10_000_000)
@@ -137,12 +185,12 @@ class ProductIn(BaseModel):
 
 
 class AddressIn(BaseModel):
-    label: str = Field(default="Home", max_length=30)
-    name: str = Field(min_length=1, max_length=80)
-    phone: str = Field(min_length=10, max_length=20)
-    line: str = Field(min_length=5, max_length=200)
-    city: str = Field(default="", max_length=60)
-    pincode: str = Field(default="", max_length=10)
+    label: Tidy = Field(default="Home", max_length=30)
+    name: Name = Field(min_length=1, max_length=80)
+    phone: Phone = Field(max_length=20)
+    line: Annotated[str, AfterValidator(not_blank("Address"))] = Field(min_length=5, max_length=200)
+    city: Tidy = Field(default="", max_length=60)
+    pincode: Tidy = Field(default="", max_length=10)
 
 
 class OfferIn(BaseModel):
@@ -163,16 +211,31 @@ class OfferIn(BaseModel):
 
 class Line(BaseModel):
     product_id: int
-    qty: int = Field(gt=0, le=20)
+    qty: int = Field(gt=0, le=MAX_QTY)
 
 
 class OrderIn(BaseModel):
-    name: str = Field(default="", max_length=80)
-    phone: str = Field(min_length=10, max_length=20)
-    address: str = Field(min_length=5, max_length=300)
-    coupon: str = Field(default="", max_length=20)
+    name: Tidy = Field(default="", max_length=80)
+    phone: Phone = Field(max_length=20)
+    address: Annotated[str, AfterValidator(not_blank("Address"))] = Field(min_length=5, max_length=300)
+    coupon: Tidy = Field(default="", max_length=20)
     payment: Literal["Cash on Delivery"] = "Cash on Delivery"
     items: list[Line] = Field(min_length=1)
+
+    @field_validator("items")
+    @classmethod
+    def one_line_per_product(cls, v):
+        """Two lines for the same product mean the same thing twice.
+
+        Add the quantities together rather than billing for two lines.
+        """
+        merged: dict[int, int] = {}
+        for line in v:
+            merged[line.product_id] = merged.get(line.product_id, 0) + line.qty
+        for pid, qty in merged.items():
+            if qty > MAX_QTY:
+                raise ValueError(f"You can order at most {MAX_QTY} of one product")
+        return [Line(product_id=pid, qty=qty) for pid, qty in merged.items()]
 
 
 class ReviewIn(BaseModel):
@@ -772,8 +835,34 @@ def delete_offer(oid: int, _=Depends(admin), db=Depends(get_db)):
 
 # ---------- orders ----------
 
+def recent_twin(db, user_id, items):
+    """The same basket, from the same customer, moments ago.
+
+    Compares contents rather than the total, because the total is not worked
+    out until the stock has already been taken.
+    """
+    since = datetime.now(timezone.utc) - DUPLICATE_WINDOW
+    want = sorted((l.product_id, l.qty) for l in items)
+    s = select(Order).where(Order.user_id == user_id,
+                            Order.created >= since,
+                            Order.status != CANCELLED)
+    for o in db.scalars(s):
+        if sorted((i.product_id, i.qty) for i in o.items) == want:
+            return o
+    return None
+
+
 @app.post("/api/orders")
 def place_order(d: OrderIn, user=Depends(current_user), db=Depends(get_db)):
+    # Hold this customer's own row for the rest of the checkout. Two of their
+    # requests arriving together then queue up instead of each missing the
+    # other. Products are locked after this, always in id order, so two
+    # customers can never hold what the other is waiting for.
+    db.get(User, user.id, with_for_update=True)
+    twin = recent_twin(db, user.id, d.items)
+    if twin:
+        raise HTTPException(
+            409, "You just placed that order. Open My Orders to see it before ordering again.")
     order = Order(user_id=user.id, name=d.name or user.name, phone=d.phone,
                   address=d.address, payment=d.payment)
     subtotal = 0
@@ -896,6 +985,14 @@ def set_status(oid: int, d: Status, _=Depends(admin), db=Depends(get_db)):
     if o.status == CANCELLED:
         # its stock has already gone back; moving it on would sell it twice
         raise HTTPException(400, "This order was cancelled and cannot be updated")
+    if d.status == o.status:
+        return order_out(o)                 # already there; a double-click is harmless
+    here, want = STATUSES.index(o.status), STATUSES.index(d.status)
+    if want < here:
+        raise HTTPException(400, f"An order cannot go back from {o.status} to {d.status}")
+    if want > here + 1:
+        raise HTTPException(
+            400, f"{o.status} comes next to {STATUSES[here + 1]}, so {d.status} skips a step")
     o.status = d.status
     db.commit()
     return order_out(o)

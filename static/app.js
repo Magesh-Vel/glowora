@@ -575,8 +575,10 @@ pages.cart = async () => {
                 <input id="oName" name="name" value="${esc(store.name)}" maxlength="80" required
                        autocomplete="name"></div>
               <div><label for="oPhone">Phone</label>
-                <input id="oPhone" name="phone" inputmode="tel" minlength="10" maxlength="20" required
-                       autocomplete="tel"></div>
+                <input id="oPhone" name="phone" inputmode="numeric" pattern="[6-9][0-9]{9}"
+                       maxlength="10" required autocomplete="tel"
+                       title="10 digits, starting with 6, 7, 8 or 9">
+                <p class="small muted">10 digits, starting with 6, 7, 8 or 9.</p></div>
             </div>
             <label for="oAddr">Delivery address</label>
             <textarea id="oAddr" name="address" minlength="5" maxlength="300" required
@@ -687,7 +689,10 @@ pages.account = async () => {
         <label for="pName">Name</label>
         <input id="pName" name="name" value="${esc(me.name)}" required maxlength="80" autocomplete="name">
         <label for="pPhone">Phone</label>
-        <input id="pPhone" name="phone" value="${esc(me.phone)}" maxlength="20" inputmode="tel" autocomplete="tel">
+        <input id="pPhone" name="phone" value="${esc(me.phone)}" maxlength="10" inputmode="numeric"
+               pattern="[6-9][0-9]{9}" autocomplete="tel"
+               title="10 digits, starting with 6, 7, 8 or 9">
+        <p class="small muted">10 digits, starting with 6, 7, 8 or 9. Leave blank if you prefer.</p>
         <label for="pEmail">Email</label><input id="pEmail" value="${esc(me.email)}" disabled>
         <p class="small muted">Email cannot be changed.</p>
         <button>Save changes</button>
@@ -739,7 +744,10 @@ pages.addresses = async () => {
             autocomplete="name"></div>
         </div>
         <label for="aPhone">Phone</label>
-        <input id="aPhone" name="phone" inputmode="tel" minlength="10" maxlength="20" required autocomplete="tel">
+        <input id="aPhone" name="phone" inputmode="numeric" pattern="[6-9][0-9]{9}"
+          maxlength="10" required autocomplete="tel"
+          title="10 digits, starting with 6, 7, 8 or 9">
+        <p class="small muted">10 digits, starting with 6, 7, 8 or 9.</p>
         <label for="aLine">Address</label>
         <textarea id="aLine" name="line" minlength="5" maxlength="200" required
           autocomplete="street-address"></textarea>
@@ -1031,11 +1039,19 @@ async function adminDashboard() {
 
 // A cancelled order has had its stock returned, so it must not be moved back
 // into the flow; the dropdown is replaced by the end state instead.
-const statusCell = o => o.status === CANCELLED
-  ? `${statusPill(o.status)}${o.cancel_reason
-      ? `<div class="small muted">${esc(o.cancel_reason)}</div>` : ""}`
-  : `<select data-status="${o.id}">${STATUSES.map(st =>
-      `<option ${st === o.status ? "selected" : ""}>${st}</option>`).join("")}</select>`;
+// Status only moves one step forward, so the dropdown offers where the order is
+// and where it can go next. Delivered is the end of the line and gets a pill, like
+// Cancelled, rather than a control that can only fail.
+const statusCell = o => {
+  if (o.status === CANCELLED)
+    return `${statusPill(o.status)}${o.cancel_reason
+      ? `<div class="small muted">${esc(o.cancel_reason)}</div>` : ""}`;
+  const here = STATUSES.indexOf(o.status);
+  if (here === STATUSES.length - 1) return statusPill(o.status);
+  const choices = [o.status, STATUSES[here + 1]];
+  return `<select data-status="${o.id}">${choices.map(st =>
+    `<option ${st === o.status ? "selected" : ""}>${st}</option>`).join("")}</select>`;
+};
 
 function bindStatus() {
   $$("[data-status]").forEach(sel => sel.addEventListener("change", async () => {
@@ -1407,6 +1423,17 @@ $("#searchForm").addEventListener("submit", e => {
   location.hash = "#/shop";
   if (currentRoute() === "shop") route();
 });
+
+// Spaces are not an answer. Trim every text box as the person leaves it, so
+// the browser's own "required" check sees an empty field and says so, instead
+// of letting "   " through to the server.
+// Passwords are left exactly as typed; a space in one is part of it.
+const TRIMMABLE = "input[type=text], input[type=search], input[type=tel], input:not([type]), textarea";
+document.addEventListener("blur", e => {
+  const el = e.target;
+  if (el.matches?.(TRIMMABLE) && el.value !== el.value.trim())
+    el.value = el.value.trim();
+}, true);
 
 window.addEventListener("hashchange", route);
 $("#year").textContent = new Date().getFullYear();
