@@ -84,6 +84,30 @@ Every product carries `rating` (a one-decimal average, or `null`) and `reviews` 
 - **Checkout** locks each product row (`SELECT … FOR UPDATE`) in product-id order,
   so concurrent orders cannot oversell and cannot deadlock. If any line is short
   the whole order rolls back and no stock moves.
+- **Order status moves one step forward.** `Placed -> Confirmed -> Processing ->
+  Shipped -> Delivered`, in `STATUSES`. Going back, or skipping a step, is refused with
+  a message naming the step that comes next, so the history a customer reads is the
+  history that happened. Setting the status it already has is a harmless no-op, so a
+  double-click on the admin page is not an error.
+- **One checkout cannot be sent twice.** The Place Order button disables itself on
+  the first click, and the server backs that up: it locks the customer's own row,
+  then refuses a basket identical to one they placed in the last 30 seconds
+  (`DUPLICATE_WINDOW`), which is what a dropped connection, a retry or a second tab
+  produces. Cancelled orders are ignored by that check, so re-ordering after a
+  change of mind still works. Two lines of the same product in one order are added
+  together into a single line rather than billed twice, and the 20-per-product cap
+  is applied to the merged quantity.
+- **What counts as filled in.** Text fields are trimmed before they are checked,
+  because `min_length=1` alone accepts `"   "` — a space is a character. A name or
+  an address of nothing but spaces is refused, in the browser and again on the
+  server. Passwords are the exception: they are left exactly as typed, since a space
+  in one is part of it. They are capped at 128 characters (`MAX_PASSWORD`); the
+  length does not affect hashing cost, as PBKDF2 folds the password into a
+  fixed-size key first, so this is a sane bound rather than a defence.
+- **Phone numbers** must be an Indian mobile: 10 digits starting 6, 7, 8 or 9
+  (`PHONE_RE`), checked at checkout, in the address book and on the profile, where
+  it stays optional but must be real if given. The browser enforces the same
+  pattern, so the message arrives next to the field.
 - **Totals** are always recomputed on the server. Delivery is free above INR 999,
   otherwise INR 49.
 - **Deleting a product** hides it (`active = false`) rather than removing the row,
