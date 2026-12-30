@@ -16,13 +16,11 @@ const store = {
   set token(v) { v ? localStorage.setItem("token", v) : localStorage.removeItem("token"); },
   get isAdmin() { return localStorage.getItem("is_admin") === "1"; },
   set isAdmin(v) { localStorage.setItem("is_admin", v ? "1" : "0"); },
-  get verified() { return localStorage.getItem("verified") !== "0"; },
-  set verified(v) { localStorage.setItem("verified", v ? "1" : "0"); },
   get name() { return localStorage.getItem("name") || ""; },
   set name(v) { localStorage.setItem("name", v || ""); },
   get cart() { try { return JSON.parse(localStorage.getItem("cart")) || {}; } catch { return {}; } },
   set cart(c) { localStorage.setItem("cart", JSON.stringify(c)); },
-  clear() { ["token", "is_admin", "name", "verified"].forEach(k => localStorage.removeItem(k)); },
+  clear() { ["token", "is_admin", "name"].forEach(k => localStorage.removeItem(k)); },
 };
 const loggedIn = () => !!store.token;
 let wishIds = new Set();
@@ -532,10 +530,6 @@ pages.cart = async () => {
     return;
   }
   const { items: all } = await api("/products?limit=100");
-  if (loggedIn()) {
-    // the cached flag can be stale if they confirmed in another tab
-    try { store.verified = (await api("/me")).verified; } catch { /* stay with what we have */ }
-  }
   const lines = ids.map(id => all.find(p => p.id === id)).filter(Boolean);
   // drop anything that vanished from the catalogue
   ids.filter(id => !lines.some(p => p.id === id)).forEach(id => setQty(id, 0));
@@ -591,9 +585,7 @@ pages.cart = async () => {
               <p class="pay-note"><strong>Cash on Delivery</strong><br>
                 <span class="small muted">Pay the courier when it arrives. This is the only payment method.</span></p>
             </div>
-            ${loggedIn() && !store.verified ? verifyNotice() : ""}
-            <button id="placeBtn"
-              ${loggedIn() && store.verified ? "" : "disabled"}>Place Order</button>
+            <button id="placeBtn" ${loggedIn() ? "" : "disabled"}>Place Order</button>
           </form>
         </section>
       </div>
@@ -639,7 +631,6 @@ pages.cart = async () => {
     paint();
   });
 
-  bindResend();
   $("#addrPick")?.addEventListener("change", e => {
     const a = addresses.find(x => String(x.id) === e.target.value);
     if (!a) return;
@@ -689,12 +680,8 @@ pages.account = async () => {
   if (!loggedIn()) return needLogin("Profile");
   const me = await api("/me");
   store.name = me.name;
-  store.verified = me.verified;
   view.innerHTML = `<div class="with-side">${accountSide("Profile")}<section>
     <h1>Profile</h1>
-    ${me.verified
-      ? `<p class="small"><span class="pill ok">Email confirmed</span></p>`
-      : verifyNotice("Check your spam folder if it has not arrived.")}
     <div class="panel form-narrow">
       <form id="profileForm">
         <label for="pName">Name</label>
@@ -718,7 +705,6 @@ pages.account = async () => {
     </div>
   </section></div>`;
 
-  bindResend();
   onSubmit("#profileForm", async fd => {
     const u = await api("/me", "PUT", { name: fd.get("name"), phone: fd.get("phone") });
     store.name = u.name; toast("Profile saved");
@@ -726,8 +712,7 @@ pages.account = async () => {
   onSubmit("#pwForm", async (fd, form) => {
     const r = await api("/me/password", "PUT", { current: fd.get("current"), new: fd.get("new") });
     // the change signs out other devices; this one carries on with a fresh token
-    if (r.token) { store.token = r.token; store.isAdmin = r.is_admin; store.name = r.name || "";
-                   store.verified = r.verified !== false; }
+    if (r.token) { store.token = r.token; store.isAdmin = r.is_admin; store.name = r.name || ""; }
     form.reset(); toast("Password updated. Other devices have been signed out.");
   });
 };
@@ -862,10 +847,8 @@ pages.login = async () => {
       if (action === "register") body.name = fd.get("name") || "Customer";
       const r = await api("/" + action, "POST", body);
       store.token = r.token; store.isAdmin = r.is_admin; store.name = r.name || "";
-      store.verified = r.verified !== false;
       await loadWishIds();
-      toast(action === "login" ? "Welcome back"
-        : "Account created. Check your email to confirm it.");
+      toast(action === "login" ? "Welcome back" : "Account created");
       location.hash = r.is_admin ? "#/admin" : "#/";
     } catch (err) {
       const p = document.createElement("p");
@@ -873,32 +856,6 @@ pages.login = async () => {
       e.target.prepend(p);
     }
   });
-};
-
-pages.verify = async (verifyToken) => {
-  const fail = msg => {
-    view.innerHTML = `<h1>Confirm your email</h1>
-      <div class="panel form-narrow">
-        <p class="err">${esc(msg)}</p>
-        <p class="small muted">Log in and use <strong>Send it again</strong> on your
-          Profile page to get a fresh link.</p>
-        <p class="small"><a href="#/account">Go to Profile</a></p>
-      </div>`;
-  };
-  if (!verifyToken) return fail("That link is incomplete. Please use the full link from your email.");
-  try {
-    const r = await api("/verify", "POST", { token: verifyToken });
-    if (loggedIn()) store.verified = true;
-    view.innerHTML = `<h1>Email confirmed</h1>
-      <div class="panel form-narrow">
-        <p>Thank you — <strong>${esc(r.email)}</strong> is confirmed.
-          You can place orders now.</p>
-        <p class="small"><a href="#/shop">Start shopping</a>
-          &nbsp;·&nbsp; <a href="#/cart">Go to your cart</a></p>
-      </div>`;
-  } catch (e) {
-    fail(e.message);
-  }
 };
 
 pages.forgot = async () => {
@@ -964,7 +921,6 @@ pages.reset = async (resetToken) => {
     const r = await api("/reset-password", "POST",
       { token: resetToken, password: fd.get("password") });
     store.token = r.token; store.isAdmin = r.is_admin; store.name = r.name || "";
-    store.verified = r.verified !== false;
     await loadWishIds(); refreshBadges();
     toast("Password changed. You are signed in.");
     location.hash = r.is_admin ? "#/admin" : "#/";
@@ -1116,9 +1072,7 @@ async function adminCustomers() {
       <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Orders</th><th>Spent</th><th>Joined</th></tr></thead>
       <tbody>${list.map(c => `<tr>
         <td>${esc(c.name)}</td>
-        <td class="small">${esc(c.email)}<br>
-          <span class="pill ${c.verified ? "ok" : "warn"} small">${
-            c.verified ? "Confirmed" : "Not confirmed"}</span></td>
+        <td class="small">${esc(c.email)}</td>
         <td class="small">${esc(c.phone || "—")}</td><td>${c.orders}</td>
         <td>${money(c.spent)}</td><td class="small">${fmtDate(c.created)}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="empty">No customers yet.</p>`}
@@ -1396,34 +1350,6 @@ function onSubmit(sel, fn) {
     } finally { if (btn) btn.disabled = false; }
   });
 }
-/* ---------- email confirmation ---------- */
-// shown wherever an unconfirmed account is held up; the button re-sends the link
-function verifyNotice(extra = "") {
-  return `<div class="note" id="verifyNotice">
-    <strong>Confirm your email before ordering.</strong><br>
-    <span class="small">We sent a link when you registered. ${esc(extra)}</span>
-    <div class="row" style="margin-top:8px">
-      <button type="button" class="btn-ghost btn-sm" id="resendVerify">Send it again</button>
-    </div>
-  </div>`;
-}
-
-// call after rendering any page that may contain a verifyNotice
-function bindResend() {
-  const b = $("#resendVerify");
-  if (!b) return;
-  b.addEventListener("click", async () => {
-    b.disabled = true;
-    try {
-      const r = await api("/resend-verification", "POST");
-      toast(r.message || "Link sent");
-      if (r.verified) { store.verified = true; route(); }
-    } catch (e) {
-      toast(e.message);
-    } finally { b.disabled = false; }
-  });
-}
-
 function needLogin(what) {
   view.innerHTML = `<h1>${esc(what)}</h1>
     <p class="empty">Please <a href="#/login">log in</a> to see this page.</p>`;

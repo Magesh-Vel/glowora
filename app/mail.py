@@ -196,23 +196,6 @@ warning again. To change a level, edit the product and set "Alert me below".
     return subject, body
 
 
-def verify_email(name: str, link: str, hours: int) -> tuple[str, str]:
-    subject = "Confirm your Glowora email"
-    body = f"""Hello {name},
-
-Welcome to Glowora. Please confirm this email address so you can place orders:
-
-{link}
-
-The link works once and expires in {hours} hours.
-
-If you did not create a Glowora account, you can ignore this email.
-
-— Glowora
-"""
-    return subject, body
-
-
 def reset_email(name: str, link: str, minutes: int) -> tuple[str, str]:
     subject = "Reset your Glowora password"
     body = f"""Hello {name},
