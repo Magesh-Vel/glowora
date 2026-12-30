@@ -19,6 +19,16 @@ Run both commands from this folder: the app serves `static/` by relative path.
 **Admin:** register on the site, then `python seed.py you@mail.com` and log in again.
 **Reset everything:** `python seed.py --reset` drops and recreates every table.
 
+## Email
+
+Leave `SMTP_HOST` blank and no mail is sent: reset emails are printed to the
+terminal and written to `outbox/`, which is enough to develop against. Fill the
+`SMTP_*` values in `.env` to send for real — Gmail needs an **App Password**, not
+your normal one. Set `APP_URL` to wherever the site is reachable, since the reset
+link is built from it. Sending uses Python's built-in `smtplib`, so there is no
+extra package, and a mail failure never breaks the request or reveals whether an
+address is registered.
+
 ## Pages
 
 | Page | Route | What it does |
@@ -30,6 +40,7 @@ Run both commands from this folder: the app serves `static/` by relative path.
 | Product | `#/product/:id` | Gallery, star rating, reviews, quantity stepper, related products |
 | Cart | `#/cart` | Line editing, saved addresses, coupon, delivery, Cash on Delivery |
 | Account | `#/account` | Profile and password |
+| Password reset | `#/forgot`, `#/reset/:token` | Ask for a link, then choose a new password |
 | Orders | `#/orders`, `#/orders/:id` | History table and a status timeline per order |
 | Wishlist | `#/wishlist` | Saved products |
 | Addresses | `#/addresses` | Saved delivery addresses |
@@ -43,6 +54,7 @@ that is not public.
 | Area | Endpoints |
 |---|---|
 | Auth | `POST /api/register`, `POST /api/login`, `GET/PUT /api/me`, `PUT /api/me/password` |
+| Password reset | `POST /api/forgot-password`, `GET/POST /api/reset-password` |
 | Catalogue | `GET /api/products`, `GET /api/products/{id}` |
 | Wishlist | `GET /api/wishlist`, `POST/DELETE /api/wishlist/{id}` |
 | Addresses | `GET/POST /api/addresses`, `PUT/DELETE /api/addresses/{id}` |
@@ -83,6 +95,17 @@ Every product carries `rating` (a one-decimal average, or `null`) and `reviews` 
 - **New columns** are added by `migrate()` in `app/db.py`, which runs at start-up.
   `create_all()` only ever makes missing tables, so a column added later needs an
   `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`. Each statement is safe to re-run.
+- **Password reset** emails a one-time link that expires in 30 minutes, capped at
+  5 requests an hour per account. Only a SHA-256 of the token is stored, so a leaked
+  database cannot be used to reset anyone's password, and `/api/forgot-password`
+  always answers the same whether or not the address is registered.
+- **Changing a password signs out every device.** `users.token_version` goes into
+  each JWT and is checked on every request, so tokens issued earlier stop working.
+  Changing it from Account returns a fresh token, keeping that device signed in.
+- **Reset timestamps are `TIMESTAMPTZ`.** A plain `TIMESTAMP` keeps the clock reading
+  without the zone, so an expiry written in UTC reads back as local time and a link
+  looks hours fresher than it is. The rest of the tables still use plain `TIMESTAMP`,
+  which only affects dates shown on screen.
 - **Uploads** accept JPG/PNG/WEBP/GIF up to 2 MB, are renamed randomly and land in
   `static/uploads/`.
 
@@ -95,5 +118,5 @@ the URL as `postgresql+psycopg2://`.
 ## Not built
 
 Online payment of any kind — Cash on Delivery is the only method, and the API
-rejects every other payment value. Also email delivery (verification and
-password reset), so stock alerts appear in the admin area rather than by email.
+rejects every other payment value. Also email verification of new accounts, and
+stock alerts by email: those appear in the admin area instead.

@@ -238,6 +238,6 @@ tbody tr:last-child td{border-bottom:0}
   .filters summary{padding:10px 0}
   td a,.crumb a,.site-foot a,.brand{display:inline-flex;align-items:center;min-height:44px}
   /* text links clear WCAG's 24px minimum without making every card taller */
-  .product h3 a,.line a,main p > a,.stat a{display:inline-block;padding:3px 0}
+  .product h3 a,.line a,main p > a,.stat a,.row > a{display:inline-block;padding:3px 0}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}

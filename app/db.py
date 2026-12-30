@@ -1,6 +1,7 @@
 import os
 from datetime import datetime, timezone
-from sqlalchemy import create_engine, ForeignKey, UniqueConstraint, Index
+from typing import Optional
+from sqlalchemy import create_engine, ForeignKey, UniqueConstraint, Index, DateTime
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 try:  # load .env when present, so seed.py and uvicorn both pick it up
@@ -26,6 +27,8 @@ class User(Base):
     password: Mapped[str]
     is_admin: Mapped[bool] = mapped_column(default=False)
     created: Mapped[datetime] = mapped_column(default=now)
+    # bumped whenever the password changes, which retires every token issued before
+    token_version: Mapped[int] = mapped_column(default=0, server_default="0")
 
 class Product(Base):
     __tablename__ = "products"
@@ -66,6 +69,21 @@ class Offer(Base):
     percent: Mapped[int] = mapped_column(default=0)
     min_total: Mapped[int] = mapped_column(default=0)
     active: Mapped[bool] = mapped_column(default=True)
+
+class PasswordReset(Base):
+    __tablename__ = "password_resets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # only a SHA-256 of the emailed token is kept, so a leaked database
+    # cannot be used to reset anybody's password
+    token_hash: Mapped[str] = mapped_column(unique=True, index=True)
+    # TIMESTAMPTZ, not plain TIMESTAMP: a plain one stores the clock reading
+    # without the zone, so an expiry written in UTC reads back as local time
+    # and the link appears hours fresher than it is
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=None)
+
 
 class Review(Base):
     __tablename__ = "reviews"
@@ -114,6 +132,27 @@ Index("ix_orders_user_created", Order.user_id, Order.created.desc())
 # written to be safe to run again, which is why it can run on every start.
 LATER_COLUMNS = [
     "ALTER TABLE products ADD COLUMN IF NOT EXISTS low_stock_at INTEGER NOT NULL DEFAULT 10",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0",
+    # Reset timestamps must carry their zone. Only runs where the column is
+    # still the old zone-less kind, and reads the old values back in the zone
+    # the server actually wrote them in.
+    """
+    DO $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_name = 'password_resets'
+                   AND column_name = 'expires'
+                   AND data_type = 'timestamp without time zone') THEN
+        ALTER TABLE password_resets
+          ALTER COLUMN created TYPE TIMESTAMPTZ
+            USING created AT TIME ZONE current_setting('TimeZone'),
+          ALTER COLUMN expires TYPE TIMESTAMPTZ
+            USING expires AT TIME ZONE current_setting('TimeZone'),
+          ALTER COLUMN used TYPE TIMESTAMPTZ
+            USING used AT TIME ZONE current_setting('TimeZone');
+      END IF;
+    END $$;
+    """,
 ]
 
 

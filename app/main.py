@@ -7,9 +7,10 @@ from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import select, func, delete, or_, and_, case
+from sqlalchemy import select, func, delete, or_, and_
 from .db import (Base, engine, Session, User, Product, Order, Item,
-                 Address, Wishlist, Offer, Review, migrate)
+                 Address, Wishlist, Offer, Review, PasswordReset, migrate)
+from . import mail
 
 SECRET = os.environ["SECRET_KEY"]
 if len(SECRET) < 32:
@@ -48,11 +49,13 @@ bearer_optional = HTTPBearer(auto_error=False)
 
 def current_user(c: HTTPAuthorizationCredentials = Depends(bearer), db=Depends(get_db)):
     try:
-        uid = int(jwt.decode(c.credentials, SECRET, algorithms=["HS256"])["sub"])
+        claims = jwt.decode(c.credentials, SECRET, algorithms=["HS256"])
+        uid = int(claims["sub"])
     except (jwt.PyJWTError, ValueError, KeyError):
         raise HTTPException(401, "Please log in again")
     user = db.get(User, uid)
-    if not user:
+    # a password change bumps token_version, retiring every earlier token
+    if not user or claims.get("v", 0) != user.token_version:
         raise HTTPException(401, "Please log in again")
     return user
 
@@ -61,7 +64,9 @@ def maybe_user(c: Optional[HTTPAuthorizationCredentials] = Depends(bearer_option
     if not c:
         return None
     try:
-        return db.get(User, int(jwt.decode(c.credentials, SECRET, algorithms=["HS256"])["sub"]))
+        claims = jwt.decode(c.credentials, SECRET, algorithms=["HS256"])
+        user = db.get(User, int(claims["sub"]))
+        return user if user and claims.get("v", 0) == user.token_version else None
     except Exception:
         return None
 
@@ -96,6 +101,20 @@ class ProfileIn(BaseModel):
 class PasswordIn(BaseModel):
     current: str = Field(min_length=8)
     new: str = Field(min_length=8)
+
+
+class ForgotIn(BaseModel):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def lower(cls, v):
+        return v.lower().strip()
+
+
+class ResetIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    password: str = Field(min_length=8)
 
 
 class ProductIn(BaseModel):
@@ -168,7 +187,8 @@ class Status(BaseModel):
 
 def token(u):
     exp = datetime.now(timezone.utc) + timedelta(hours=12)
-    return {"token": jwt.encode({"sub": str(u.id), "exp": exp}, SECRET, "HS256"),
+    claims = {"sub": str(u.id), "exp": exp, "v": u.token_version}
+    return {"token": jwt.encode(claims, SECRET, "HS256"),
             "is_admin": u.is_admin, "name": u.name}
 
 
@@ -253,6 +273,79 @@ def login(d: Login, db=Depends(get_db)):
     return token(u)
 
 
+# ---------- password reset ----------
+
+RESET_MINUTES = 30
+RESET_MAX_PER_HOUR = 5           # per account, so nobody can be mail-bombed
+SAME_ANSWER = {"ok": True, "message":
+               "If that email is registered, a reset link is on its way."}
+
+
+def token_digest(raw):
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def live_reset(db, raw):
+    """The unused, unexpired reset row for this token, or None."""
+    r = db.scalar(select(PasswordReset).where(
+        PasswordReset.token_hash == token_digest(raw)))
+    if not r or r.used is not None:
+        return None
+    # expires is TIMESTAMPTZ, so this compares two real instants
+    return None if r.expires < datetime.now(timezone.utc) else r
+
+
+@app.post("/api/forgot-password")
+def forgot_password(d: ForgotIn, db=Depends(get_db)):
+    """Always answers the same, so nobody can use it to discover who has an account."""
+    user = db.scalar(select(User).where(func.lower(User.email) == d.email))
+    if not user:
+        return SAME_ANSWER
+
+    hour_ago = datetime.now(timezone.utc) - timedelta(hours=1)
+    recent = db.scalar(select(func.count(PasswordReset.id)).where(
+        PasswordReset.user_id == user.id, PasswordReset.created >= hour_ago))
+    if recent >= RESET_MAX_PER_HOUR:
+        return SAME_ANSWER
+
+    raw = secrets.token_urlsafe(32)
+    db.add(PasswordReset(
+        user_id=user.id, token_hash=token_digest(raw),
+        expires=datetime.now(timezone.utc) + timedelta(minutes=RESET_MINUTES)))
+    db.commit()
+
+    link = f"{mail.app_url()}/#/reset/{raw}"
+    subject, body = mail.reset_email(user.name, link, RESET_MINUTES)
+    mail.send(user.email, subject, body)
+    return SAME_ANSWER
+
+
+@app.get("/api/reset-password")
+def check_reset(token: str, db=Depends(get_db)):
+    """Lets the page say the link is stale before someone types a new password."""
+    return {"valid": live_reset(db, token) is not None, "minutes": RESET_MINUTES}
+
+
+@app.post("/api/reset-password")
+def reset_password(d: ResetIn, db=Depends(get_db)):
+    r = live_reset(db, d.token)
+    if not r:
+        raise HTTPException(400, "That reset link has expired or has already been used")
+    user = db.get(User, r.user_id)
+    if not user:
+        raise HTTPException(400, "That reset link is no longer valid")
+
+    user.password = hashed(d.password)
+    user.token_version += 1          # signs out every device
+    r.used = datetime.now(timezone.utc)
+    # retire this account's other outstanding links as well
+    db.execute(delete(PasswordReset).where(
+        PasswordReset.user_id == user.id, PasswordReset.used.is_(None)))
+    db.commit()
+    db.refresh(user)
+    return {"ok": True} | token(user)
+
+
 @app.get("/api/me")
 def me(user=Depends(current_user)):
     return {"id": user.id, "name": user.name, "email": user.email,
@@ -272,8 +365,10 @@ def change_password(d: PasswordIn, user=Depends(current_user), db=Depends(get_db
     if not hmac.compare_digest(user.password, hashed(d.current, user.password.split("$")[0])):
         raise HTTPException(400, "Current password is wrong")
     user.password = hashed(d.new)
+    user.token_version += 1          # signs out every other device
     db.commit()
-    return {"ok": True}
+    db.refresh(user)
+    return {"ok": True} | token(user)   # a fresh token keeps this device signed in
 
 
 # ---------- products ----------

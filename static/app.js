@@ -647,8 +647,10 @@ pages.account = async () => {
     store.name = u.name; toast("Profile saved");
   });
   onSubmit("#pwForm", async (fd, form) => {
-    await api("/me/password", "PUT", { current: fd.get("current"), new: fd.get("new") });
-    form.reset(); toast("Password updated");
+    const r = await api("/me/password", "PUT", { current: fd.get("current"), new: fd.get("new") });
+    // the change signs out other devices; this one carries on with a fresh token
+    if (r.token) { store.token = r.token; store.isAdmin = r.is_admin; store.name = r.name || ""; }
+    form.reset(); toast("Password updated. Other devices have been signed out.");
   });
 };
 
@@ -758,6 +760,7 @@ pages.login = async () => {
           <button name="action" value="login">Log in</button>
           <button class="btn-ghost" name="action" value="register">Register</button>
         </div>
+        <p class="small" style="margin-top:12px"><a href="#/forgot">Forgot your password?</a></p>
       </form>
     </div>`;
   $("#authForm").addEventListener("submit", async e => {
@@ -778,6 +781,75 @@ pages.login = async () => {
       p.className = "err"; p.textContent = err.message;
       e.target.prepend(p);
     }
+  });
+};
+
+pages.forgot = async () => {
+  view.innerHTML = `<h1>Forgot your password?</h1>
+    <div class="panel form-narrow">
+      <p class="muted small">Enter the email you signed up with and we will send you
+        a link to choose a new password.</p>
+      <form id="forgotForm">
+        <label for="fgEmail">Email</label>
+        <input id="fgEmail" name="email" type="email" required autocomplete="email">
+        <div class="row" style="margin-top:12px">
+          <button>Send reset link</button>
+          <a class="small" href="#/login">Back to log in</a>
+        </div>
+      </form>
+    </div>`;
+  onSubmit("#forgotForm", async fd => {
+    const r = await api("/forgot-password", "POST", { email: fd.get("email") });
+    // the same answer either way, so the page cannot be used to find out who has an account
+    view.innerHTML = `<h1>Check your email</h1>
+      <div class="panel form-narrow">
+        <p>${esc(r.message)}</p>
+        <p class="small muted">The link works once and expires in 30 minutes.
+          If it does not arrive, check your spam folder.</p>
+        <p class="small"><a href="#/login">Back to log in</a></p>
+      </div>`;
+  });
+};
+
+pages.reset = async (resetToken) => {
+  if (!resetToken) {
+    view.innerHTML = `<h1>Reset password</h1>
+      <p class="err">That link is incomplete. Please use the full link from your email.</p>
+      <p class="small"><a href="#/forgot">Ask for a new link</a></p>`;
+    return;
+  }
+  // check before asking for a new password, so a stale link fails fast
+  const { valid } = await api("/reset-password?token=" + encodeURIComponent(resetToken));
+  if (!valid) {
+    view.innerHTML = `<h1>Reset password</h1>
+      <div class="panel form-narrow">
+        <p class="err">That reset link has expired or has already been used.</p>
+        <p class="small"><a href="#/forgot">Ask for a new link</a></p>
+      </div>`;
+    return;
+  }
+  view.innerHTML = `<h1>Choose a new password</h1>
+    <div class="panel form-narrow">
+      <form id="resetForm">
+        <label for="rsPw">New password</label>
+        <input id="rsPw" name="password" type="password" minlength="8" required
+               autocomplete="new-password">
+        <label for="rsPw2">Repeat it</label>
+        <input id="rsPw2" name="confirm" type="password" minlength="8" required
+               autocomplete="new-password">
+        <p class="small muted">At least 8 characters. Saving this will sign you out
+          of every other device.</p>
+        <button>Save new password</button>
+      </form>
+    </div>`;
+  onSubmit("#resetForm", async fd => {
+    if (fd.get("password") !== fd.get("confirm")) throw new Error("Both passwords must match");
+    const r = await api("/reset-password", "POST",
+      { token: resetToken, password: fd.get("password") });
+    store.token = r.token; store.isAdmin = r.is_admin; store.name = r.name || "";
+    await loadWishIds(); refreshBadges();
+    toast("Password changed. You are signed in.");
+    location.hash = r.is_admin ? "#/admin" : "#/";
   });
 };
 
