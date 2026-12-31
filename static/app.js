@@ -1210,7 +1210,7 @@ pages.cart = async () => {
 
 // An empty wishlist is a dead end unless it points somewhere, and the same
 // markup has to serve both the first render and the moment the last card goes.
-const emptyWish = () => `<p class="empty">Nothing saved yet.
+const emptyWish = () => `<p class="empty" tabindex="-1">Nothing saved yet.
   Press the <span aria-hidden="true">&#9825;</span><span class="sr-only">heart</span>
   on any product to keep it here.<br><a class="cta mt-18" href="#/shop">Browse the shop</a></p>`;
 const savedCount = n => n ? `${plural(n, "product")} saved` : "";
@@ -1221,11 +1221,25 @@ function dropWishCard(id) {
   const card = $(`[data-wish="${id}"]`)?.closest("article.product");
   const grid = card?.parentElement;
   if (!card || !grid) return route();          // not the shape we expected
+  const at = $$("article.product", grid).indexOf(card);
   card.remove();
-  const left = $$("article.product", grid).length;
-  const count = $("#wishCount");
-  if (count) count.textContent = savedCount(left);
-  if (!left) grid.replaceWith(...wrap(emptyWish()));
+  const cards = $$("article.product", grid);
+  // #wishSaved, not #wishCount: that id is the header badge's, and $ is
+  // querySelector, so this line used to write "2 products saved" into the
+  // little round badge in the nav and leave the page's own count stale.
+  const count = $("#wishSaved");
+  if (count) count.textContent = savedCount(cards.length);
+  if (!cards.length) {
+    const shown = wrap(emptyWish());
+    grid.replaceWith(...shown);
+    // the card that was focused has gone and taken the grid with it, so the
+    // reader is put on the message that replaced it rather than on <body>
+    return shown[0]?.focus?.();
+  }
+  // Same for a card removed from the middle: the heart that was pressed went
+  // with it, focus fell back to <body>, and the next Tab started again from
+  // the top of the page. Hand it to the card that took this one's place.
+  $("[data-wish]", cards[Math.min(at, cards.length - 1)])?.focus();
 }
 // innerHTML on a fragment, so a string of markup can replace a live element
 const wrap = html => {
@@ -1240,7 +1254,7 @@ pages.wishlist = async () => {
   wishIds = new Set(list.map(p => p.id)); refreshBadges();
   view.innerHTML = `<div class="with-side with-side-mid">${accountSide("Wishlist")}<section>
     <h1>Wishlist</h1>
-    <p class="muted small" id="wishCount" role="status" aria-live="polite"
+    <p class="muted small" id="wishSaved" role="status" aria-live="polite"
       >${savedCount(list.length)}</p>
     ${list.length ? productGrid(list) : emptyWish()}
   </section></div>`;
