@@ -20,7 +20,7 @@ WebP. No other change was made to them.
 | `lip-color.webp` | Lip Color | [Pexels photo 7256093](https://www.pexels.com/photo/lipsticks-on-white-background-7256093/) | Pexels License |
 | `matte-foundation.webp` | Matte Foundation | [Pexels photo 7256092](https://www.pexels.com/photo/close-up-shot-of-cosmetic-products-on-a-white-surface-7256092/) | Pexels License |
 | `argan-hair-oil.webp` | Argan Hair Oil | [Pexels photo 8054327](https://www.pexels.com/photo/close-up-of-a-bottle-a-rock-and-a-dropper-8054327/) | Pexels License |
-| `body-lotion.webp` | Body Lotion | [Pexels photo 8015836](https://www.pexels.com/photo/top-view-of-lotion-tubes-8015836/) | Pexels License |
+| `body-lotion.webp` | Body Lotion | [Pexels photo 11159164](https://www.pexels.com/photo/white-body-balm-bottle-with-pump-leaning-against-pink-wall-11159164/) | Pexels License |
 
 ## Home hero
 
