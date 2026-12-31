@@ -1281,19 +1281,152 @@ pages.reset = async (resetToken) => {
   });
 };
 
-pages.help = async () => {
-  view.innerHTML = `<p class="crumb"><a href="#/">Home</a> / Help</p>
+// Static by design: no data is fetched, so there is nothing here that can be
+// out of date except the words. Every figure quoted is read from the same
+// constants the checkout charges from, so the policy cannot drift from the
+// code. Anything the code does not know is marked rather than guessed.
+const HELP_SECTIONS = [["shipping", "Shipping"], ["returns", "Returns"],
+                       ["contact", "Contact"], ["privacy", "Privacy"],
+                       ["faq", "FAQ"]];
+
+const faqItem = (q, a) => `<details class="faq-item">
+  <summary>${q}</summary><div class="faq-body">${a}</div></details>`;
+
+pages.help = async (section) => {
+  view.innerHTML = `<div class="prose">
+    <p class="crumb"><a href="#/">Home</a> / Help</p>
     <h1>Help &amp; Policies</h1>
-    <div class="grid grid-240">
-      <div class="card"><h2 class="h-sm">Shipping</h2>
-        <p class="small muted">Orders are packed within 24 hours. ${freeDeliveryNote()} Below that it is ${money(DELIVERY_FEE)}.</p></div>
-      <div class="card"><h2 class="h-sm">Returns</h2>
-        <p class="small muted">Unopened items can be returned within 7 days of delivery.</p></div>
-      <div class="card"><h2 class="h-sm">Contact</h2>
-        <p class="small muted">Write to care@glowora.example — we reply within one working day.</p></div>
-      <div class="card"><h2 class="h-sm">Privacy</h2>
-        <p class="small muted">We store only what is needed to deliver your order. Passwords are hashed.</p></div>
-    </div>`;
+    <p class="muted">How delivery, returns and your details are handled.</p>
+
+    <nav class="jump" aria-label="Sections on this page">
+      ${HELP_SECTIONS.map(([id, label]) =>
+        `<a href="#/help/${id}" data-jump="${id}">${label}</a>`).join("")}
+    </nav>
+
+    <section class="help-sec" id="sec-shipping">
+      <h2>Shipping</h2>
+      <p>Orders are packed within 24 hours of being placed.</p>
+      <ul>
+        <li><strong>Delivery charge.</strong> ${freeDeliveryNote()}
+          Below that it is ${money(DELIVERY_FEE)}. The charge is worked out on
+          what is left after any discount, so a coupon can take an order back
+          under ${money(FREE_DELIVERY_OVER)}.</li>
+        <li><strong>How long it takes.</strong> <b class="tofill">[TO FILL]</b></li>
+        <li><strong>Where we deliver.</strong> <b class="tofill">[TO FILL]</b></li>
+      </ul>
+      <p class="small muted">Follow an order from
+        <a href="#/orders">My Orders</a>: it moves from Placed to Confirmed,
+        Processing, Shipped and Delivered.</p>
+    </section>
+
+    <section class="help-sec" id="sec-returns">
+      <h2>Returns</h2>
+      <p>Unopened items can be returned within 7 days of delivery.</p>
+      <ul>
+        <li><strong>How to start one.</strong> <b class="tofill">[TO FILL]</b></li>
+        <li><strong>When the refund arrives.</strong> <b class="tofill">[TO FILL]</b></li>
+        <li><strong>Damaged or wrong item.</strong> <b class="tofill">[TO FILL]</b></li>
+      </ul>
+      <p class="small muted">A return is different from a cancellation. While an
+        order still says Placed you can cancel it yourself and nothing ships.</p>
+    </section>
+
+    <section class="help-sec" id="sec-contact">
+      <h2>Contact</h2>
+      <ul>
+        <li><strong>Email.</strong> <b class="tofill">[TO FILL]</b></li>
+        <li><strong>Phone.</strong> <b class="tofill">[TO FILL]</b></li>
+        <li><strong>Working hours.</strong> <b class="tofill">[TO FILL]</b></li>
+      </ul>
+      <p class="small muted">Forgotten your password? Ask for a reset link from the
+        <a href="#/forgot">log-in page</a> rather than writing in.</p>
+    </section>
+
+    <section class="help-sec" id="sec-privacy">
+      <h2>Privacy</h2>
+      <p>This describes what this site actually records, which is only what it
+        needs to take an order and keep you signed in.</p>
+
+      <h3 class="h-sm">What is stored</h3>
+      <ul>
+        <li><strong>Your account.</strong> Name, email, and a phone number if you
+          give one. Your password is stored hashed, never as you typed it.</li>
+        <li><strong>Orders.</strong> The delivery name, phone and address you
+          enter, what you bought, the amounts, any coupon used, and the status.</li>
+        <li><strong>Saved addresses.</strong> Only those you choose to save.</li>
+        <li><strong>Wishlist.</strong> Which products you saved.</li>
+        <li><strong>Reviews.</strong> Your rating and words, published beside the
+          product with your name.</li>
+      </ul>
+
+      <h3 class="h-sm">What stays in your browser</h3>
+      <p>Your basket, your sign-in token, your name and any coupon you picked are
+        held on your own device and are not sent anywhere until you place an
+        order. Clearing your browser data clears them. The site sets
+        <strong>no cookies</strong>.</p>
+
+      <h3 class="h-sm">Who else sees it</h3>
+      <ul>
+        <li><strong>Nobody, for advertising.</strong> There is no analytics,
+          no advertising and no third-party tracking on this site.</li>
+        <li><strong>Email.</strong> Password reset links and order cancellation
+          notices are sent through an email provider: <b class="tofill">[TO FILL]</b></li>
+      </ul>
+
+      <h3 class="h-sm">Your data</h3>
+      <p>To ask for a copy of what is held about you, or to have it deleted:
+        <b class="tofill">[TO FILL]</b></p>
+    </section>
+
+    <section class="help-sec" id="sec-faq">
+      <h2>FAQ</h2>
+      <div class="faq">
+        ${faqItem("Which payment methods can I use?",
+          `<p>Cash on Delivery only. You pay the courier when the order arrives.
+           No card or online payment is taken on this site, which is also why no
+           payment details are ever stored.</p>`)}
+        ${faqItem("Can I cancel an order?",
+          `<p>Yes, while it still says <strong>Placed</strong>. Open it from
+           <a href="#/orders">My Orders</a> and cancel there; the items go back
+           into stock straight away.</p>
+           <p>Once it has been confirmed the cancel button is gone, because it is
+           already being prepared. Get in touch and we will sort it out.</p>`)}
+        ${faqItem("How do coupons work?",
+          `<p>Enter the code in your cart and press Apply. The discount is a
+           percentage off your subtotal, and some codes only work above a
+           minimum order.</p>
+           <p><strong>One code per order.</strong> Applying another replaces the
+           first. The delivery charge is worked out after the discount, so a
+           large enough coupon can take the order back under
+           ${money(FREE_DELIVERY_OVER)} and add ${money(DELIVERY_FEE)}.</p>`)}
+        ${faqItem("Do I need an account to order?",
+          `<p>Yes. An order has to belong to someone so it can be tracked and
+           cancelled. You can browse and fill a basket without one \u2014 it is kept
+           on your device until you sign in.</p>`)}
+        ${faqItem("Where is my order?",
+          `<p><a href="#/orders">My Orders</a> shows every order and where it has
+           got to. The shop moves it one step at a time, so the stage you see is
+           the stage it is at.</p>`)}
+      </div>
+    </section>
+  </div>`;
+
+  // route() scrolls to the top after a page renders, so a jump has to be
+  // queued behind it rather than run during the render.
+  const go = id => {
+    const el = $("#sec-" + id);
+    if (el) setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  };
+  if (section) go(section);
+
+  // Jumping within a page the router already has open should not rebuild it,
+  // which would shut every FAQ answer the reader had opened. The address bar
+  // is kept honest with replaceState, which does not fire hashchange.
+  $$("[data-jump]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault();
+    history.replaceState(null, "", "#/help/" + a.dataset.jump);
+    go(a.dataset.jump);
+  }));
 };
 
 /* ---------- admin ---------- */
