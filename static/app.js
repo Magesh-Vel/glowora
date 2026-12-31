@@ -317,6 +317,12 @@ async function refreshAlertCount() {
   catch { alertCount = 0; }
 }
 
+// On its own the number read as "Stock Alerts 3", which could be a quantity of
+// anything; the badge says what it counts.
+const alertBadge = n => n
+  ? ` <span class="badge badge-bad">${n}<span class="sr-only"> needing restock</span></span>`
+  : "";
+
 function adminSide(active) {
   const items = [["#/admin", "Dashboard"], ["#/admin/products", "Products"],
                  ["#/admin/orders", "Orders"], ["#/admin/customers", "Customers"],
@@ -325,8 +331,16 @@ function adminSide(active) {
   return `<nav class="side" aria-label="Admin">
     <span class="side-title">Glowora Admin</span>
     ${items.map(([h, t]) => `<a href="${h}" class="${active === t ? "active" : ""}">${t}${
-      t === "Stock Alerts" && alertCount
-        ? ` <span class="badge badge-bad">${alertCount}</span>` : ""}</a>`).join("")}</nav>`;
+      t === "Stock Alerts"
+        ? `<span id="alertBadge">${alertBadge(alertCount)}</span>` : ""}</a>`).join("")}</nav>`;
+}
+
+// The dashboard puts its menu up before it knows the number, and its own reply
+// carries it, so the badge is filled in afterwards instead of fetched twice.
+function setAlertBadge(n) {
+  alertCount = n;
+  const slot = $("#alertBadge");
+  if (slot) slot.innerHTML = alertBadge(n);
 }
 const CANCELLED = "Cancelled";
 
@@ -2028,7 +2042,12 @@ function adminGuard() {
 pages.admin = async (section) => {
   if (!adminGuard()) return;
   const which = section || "dashboard";
-  await refreshAlertCount();   // so the menu badge is right on every admin page
+  // Every admin page needs the menu badge, but the dashboard's own reply
+  // carries that count, so it fills it in itself. Fetching /admin/alerts here
+  // as well asked the server for every restock product's full row -- 262 bytes
+  // apiece -- to learn a number already on its way, and did it first, so the
+  // page could not even start loading until that round trip came back.
+  if (which !== "dashboard") await refreshAlertCount();
   if (which === "alerts") return adminAlerts();
   if (which === "dashboard") return adminDashboard();
   if (which === "products") return adminProducts();
@@ -2058,7 +2077,7 @@ function cancellationPanel(d) {
           <span class="small muted"> ${esc(o.name || "Customer")}</span>
           <div class="small muted">${esc(fmtDate(o.cancelled || o.created))}
             · ${esc(cancelledBy(o))}
-            · ${plural(o.items.length, "item")}</div>
+            · ${plural(o.items, "item")}</div>
           ${o.cancel_reason
             ? `<div class="small cx-reason">&ldquo;${esc(o.cancel_reason)}&rdquo;</div>`
             : `<div class="small muted">No reason given</div>`}
@@ -2075,15 +2094,44 @@ function cancellationPanel(d) {
 }
 
 async function adminDashboard() {
-  const d = await api("/admin/dashboard");
+  // The menu is the only way around the admin pages, and it depends on none of
+  // these figures, so it goes up first and they drop in underneath. It used to
+  // wait behind two round trips; worse, a failure in either threw out to the
+  // router, which replaced the whole thing with the shop's generic error page
+  // -- no admin menu at all, and advice to log in and try again, addressed to
+  // someone already signed in as staff.
   view.innerHTML = `<div class="with-side">${adminSide("Dashboard")}<section>
     <h1>Dashboard</h1>
+    <div id="dashBody"><p class="muted">Loading&hellip;</p></div>
+  </section></div>`;
+  const body = $("#dashBody");
+  let d;
+  try {
+    d = await api("/admin/dashboard");
+  } catch (e) {
+    body.innerHTML = `<p class="err">These figures could not be loaded.
+        ${esc(e.message)}</p>
+      <p><button class="cta" id="dashAgain">Try again</button></p>
+      <p class="small muted m-0">The menu still works, so the other
+        admin pages are reachable meanwhile.</p>`;
+    $("#dashAgain").addEventListener("click", () => adminDashboard());
+    return;
+  }
+  const restock = d.out_of_stock + d.low;
+  setAlertBadge(restock);
+  body.innerHTML = `
     <div class="stats">
-      <div class="stat"><div class="k">Orders, all time</div><div class="v">${d.count}</div></div>
-      <div class="stat"><div class="k">Sales, all time</div><div class="v">${money(d.sales)}</div></div>
-      <div class="stat"><div class="k">Low stock</div><div class="v">${d.low}</div>
-        ${d.low ? `<a class="small" href="#/admin/alerts">See what to restock &rarr;</a>` : ""}</div>
-      <div class="stat"><div class="k">Customers</div><div class="v">${d.customers}</div></div>
+      <div class="stat"><div class="k">Orders, all time</div><div class="v">${d.count}</div>
+        ${d.count ? `<a class="small" href="#/admin/orders">Open the order book &rarr;</a>` : ""}</div>
+      <div class="stat"><div class="k">Sales, all time</div><div class="v">${money(d.sales)}</div>
+        ${d.count ? `<a class="small" href="#/admin/reports">See the sales report &rarr;</a>` : ""}</div>
+      <div class="stat"><div class="k">Needs restocking</div><div class="v">${restock}</div>
+        ${d.out_of_stock
+          ? `<div class="small stock-out">${plural(d.out_of_stock, "product")} out of stock</div>`
+          : ""}
+        ${restock ? `<a class="small" href="#/admin/alerts">See what to restock &rarr;</a>` : ""}</div>
+      <div class="stat"><div class="k">Customers</div><div class="v">${d.customers}</div>
+        ${d.customers ? `<a class="small" href="#/admin/customers">Open the customer list &rarr;</a>` : ""}</div>
     </div>
     ${d.cancelled ? `<p class="small muted">Orders and Sales leave out
       cancelled orders.</p>` : ""}
@@ -2102,9 +2150,7 @@ async function adminDashboard() {
       ${d.count + d.cancelled > d.orders.length
         ? `<p class="small muted caption">The latest ${d.orders.length}.
              <a href="#/admin/orders">See all orders &rarr;</a></p>` : ""}`
-      : `<p class="empty">No orders yet.</p>`}
-    <p class="mt-18"><a href="#/admin/reports">View the sales report &rarr;</a></p>
-  </section></div>`;
+      : `<p class="empty">No orders yet.</p>`}`;
   bindStatus();
 }
 

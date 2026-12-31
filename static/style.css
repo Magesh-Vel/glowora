@@ -347,6 +347,8 @@ tbody tr:last-child td{border-bottom:0}
 .stat{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
 .stat .k{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 .stat .v{font-size:1.65rem;font-weight:600;margin-top:4px}
+/* A tile can now carry a line about what is wrong and a link to the page that fixes it; both sit under the figure rather than beside it. */
+.stat a,.stat .stock-out{display:block;margin-top:6px}
 /* ---------- sales chart ----------
    A scale down the left, a plot with gridlines, dates underneath. The bars and
    the date labels are laid out by the same flex rule, so they stay in step.

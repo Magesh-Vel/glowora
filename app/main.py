@@ -403,6 +403,26 @@ def order_out(o):
     return row(o) | {"items": [row(i) for i in o.items]}
 
 
+def order_brief(o):
+    """Only the fields the admin dashboard's recent-orders table prints.
+
+    order_out carries the customer's phone number and postal address, and the
+    dashboard is the page the shop lands on: that was twenty people's contact
+    details fetched on sight, into a table that shows an order number, a date,
+    a total and a status. It also pulled every line of every order to show
+    none of them, which cost a query per order on top of the bytes.
+    """
+    return {"id": o.id, "name": o.name, "total": o.total, "status": o.status,
+            "created": o.created, "cancel_reason": o.cancel_reason}
+
+
+def cancellation_brief(o, items):
+    """A cancelled order as the dashboard's panel shows it: the same facts the
+    cancellation email carried, plus how many items went back into stock."""
+    return order_brief(o) | {"cancelled": o.cancelled,
+                             "cancelled_by": o.cancelled_by, "items": items}
+
+
 # ---------- review helpers ----------
 
 def rating_map(db, product_ids):
@@ -1046,6 +1066,16 @@ def order_detail(oid: int, user=Depends(current_user), db=Depends(get_db)):
 @app.get("/api/admin/dashboard")
 def dashboard(_=Depends(admin), db=Depends(get_db)):
     live = Order.status != CANCELLED
+    recent = list(db.scalars(
+        select(Order).where(Order.status == CANCELLED)
+        .order_by(Order.cancelled.desc().nullslast(), Order.id.desc())
+        .limit(5)))
+    # One count for all five, rather than a lazy load of every line per order
+    # just to measure the list's length.
+    counts = dict(db.execute(
+        select(Item.order_id, func.count(Item.id))
+        .where(Item.order_id.in_([o.id for o in recent]))
+        .group_by(Item.order_id)).all()) if recent else {}
     return {
         "count": db.scalar(select(func.count(Order.id)).where(live)),
         "sales": db.scalar(
@@ -1053,13 +1083,18 @@ def dashboard(_=Depends(admin), db=Depends(get_db)):
         "cancelled": db.scalar(
             select(func.count(Order.id)).where(Order.status == CANCELLED)),
         # what the cancellation email said, so the shop can catch up on screen
-        "cancellations": [order_out(o) for o in db.scalars(
-            select(Order).where(Order.status == CANCELLED)
-            .order_by(Order.cancelled.desc().nullslast(), Order.id.desc())
-            .limit(5))],
-        "low": db.scalar(select(func.count(Product.id)).where(needs_restock())),
+        "cancellations": [cancellation_brief(o, counts.get(o.id, 0))
+                          for o in recent],
+        # Split the way the Stock Alerts page splits them. These used to come
+        # back as one number under the heading "Low stock", so a product that
+        # had run out entirely was reported as merely running low -- the more
+        # urgent case reading as the less urgent one.
+        "out_of_stock": db.scalar(select(func.count(Product.id))
+                                  .where(Product.active.is_(True), Product.stock == 0)),
+        "low": db.scalar(select(func.count(Product.id))
+                         .where(needs_restock(), Product.stock > 0)),
         "customers": db.scalar(select(func.count(User.id)).where(User.is_admin.is_(False))),
-        "orders": [order_out(o) for o in db.scalars(
+        "orders": [order_brief(o) for o in db.scalars(
             select(Order).order_by(Order.id.desc()).limit(20))],
     }
 
