@@ -2175,41 +2175,112 @@ async function adminReports() {
   $$("[data-height]").forEach(i => { i.style.height = i.dataset.height + "%"; });
 }
 
+// The Status column reported Active or Off and gave no way to change either:
+// the only control was Delete, which destroys the record. Switching an offer
+// off is the reversible thing an admin actually wants, so that is a button
+// now, and Delete asks first.
+const offerRow = o => `<tr>
+  <td data-label="Code"><strong>${esc(o.code)}</strong></td>
+  <td data-label="Title" class="small">${esc(o.title || "\u2014")}</td>
+  <td data-label="Percent">${o.percent}%</td>
+  <td data-label="Minimum">${o.min_total
+    ? money(o.min_total) : `<span class="muted">No minimum</span>`}</td>
+  <td data-label="Status"><span class="pill ${o.active ? "ok" : "bad"}"
+    >${o.active ? "Active" : "Off"}</span></td>
+  <td data-label="Actions">${offerActions(o)}</td>
+</tr>`;
+
+const offerActions = o => `<span class="acts">
+  <button class="btn-link small" data-toggle-offer="${o.id}"
+    aria-label="${o.active ? `Switch ${esc(o.code)} off, so it stops working at checkout`
+                           : `Switch ${esc(o.code)} back on`}"
+    >${o.active ? "Switch off" : "Switch on"}</button>
+  <button class="btn-link small" data-del-offer="${o.id}"
+    aria-label="Delete ${esc(o.code)} for good">Delete</button></span>`;
+
+const offerConfirm = o => `<span class="acts">
+  <span class="small">Delete <strong>${esc(o.code)}</strong> for good?</span>
+  <button class="btn-bad btn-sm" data-del-yes="${o.id}">Delete</button>
+  <button class="btn-link small" data-del-no="${o.id}">Keep it</button></span>`;
+
 async function adminOffers() {
   const list = await api("/admin/offers");
+  const find = id => list.find(o => o.id === +id);
   view.innerHTML = `<div class="with-side">${adminSide("Offers")}<section>
     <h1>Offers</h1>
-    ${list.length ? `<div class="scroll panel flush"><table>
-      <thead><tr><th>Code</th><th>Title</th><th>Percent</th><th>Min total</th><th>Status</th><th></th></tr></thead>
-      <tbody>${list.map(o => `<tr>
-        <td><strong>${esc(o.code)}</strong></td><td class="small">${esc(o.title)}</td>
-        <td>${o.percent}%</td><td>${money(o.min_total)}</td>
-        <td><span class="pill ${o.active ? "ok" : "bad"}">${o.active ? "Active" : "Off"}</span></td>
-        <td><button class="btn-link small" data-del-offer="${o.id}">Delete</button></td></tr>`).join("")}
-      </tbody></table></div>` : `<p class="empty">No offers yet.</p>`}
+    ${list.length ? `<div class="scroll panel flush"><table class="orders">
+      <thead><tr><th scope="col">Code</th><th scope="col">Title</th>
+        <th scope="col">Percent</th><th scope="col">Minimum</th>
+        <th scope="col">Status</th>
+        <th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody>${list.map(offerRow).join("")}</tbody></table></div>
+      <p class="small muted mt-12">Switching an offer off stops it working at
+        checkout and keeps it here, ready to switch back on. Deleting removes it
+        for good.</p>` : `<p class="empty">No offers yet.</p>`}
     <div class="panel form-narrow mt-20">
       <h2 class="h-sm">Add an offer</h2>
       <form id="offerForm">
-        <label for="oCode">Code</label><input id="oCode" name="code" placeholder="GLOW10" required minlength="3" maxlength="20">
-        <label for="oTitle">Title</label><input id="oTitle" name="title" maxlength="80" placeholder="10% off your order">
+        <label for="oCode">Code</label>
+        <input id="oCode" name="code" placeholder="GLOW10" required minlength="3" maxlength="20"
+          pattern="[A-Za-z0-9]+" autocapitalize="characters" autocomplete="off"
+          aria-describedby="oCodeHint">
+        <p class="small muted" id="oCodeHint">Letters and numbers only, 3 to 20 of them.
+          It is saved in capitals, so glow10 and GLOW10 are the same code.</p>
+        <label for="oTitle">Title</label>
+        <input id="oTitle" name="title" maxlength="80" placeholder="10% off your order">
         <div class="form-grid">
-          <div><label for="oPct">Percent off</label><input id="oPct" name="percent" type="number" min="1" max="90" value="10" required></div>
-          <div><label for="oMin">Minimum total</label><input id="oMin" name="min_total" type="number" min="0" value="0"></div>
+          <div><label for="oPct">Percent off</label>
+            <input id="oPct" name="percent" type="number" min="1" max="90" step="1" value="10" required></div>
+          <div><label for="oMin">Minimum total</label>
+            <input id="oMin" name="min_total" type="number" min="0" step="1" value="0"
+              aria-describedby="oMinHint">
+            <span class="small muted" id="oMinHint">0 means any order qualifies</span></div>
         </div>
         <button>Save offer</button>
       </form>
     </div>
   </section></div>`;
-  $$("[data-del-offer]").forEach(b => b.addEventListener("click", async () => {
-    try { await api("/admin/offers/" + b.dataset.delOffer, "DELETE"); toast("Offer deleted"); route(); }
-    catch (e) { toast(e.message); }
-  }));
+
+  // Bound to the tbody, not to view: view survives every re-render, so a
+  // listener there would stack up one per render and fire a click many times.
+  // innerHTML above builds a fresh tbody each time, taking its listener with it.
+  $("tbody", view)?.addEventListener("click", async e => {
+    const hit = e.target.closest("[data-toggle-offer],[data-del-offer],[data-del-yes],[data-del-no]");
+    if (!hit) return;
+    const d = hit.dataset;
+
+    if (d.delOffer || d.delNo) {              // just swap what the cell offers
+      const o = find(d.delOffer || d.delNo);
+      const td = hit.closest("td");
+      if (o && td) td.innerHTML = d.delOffer ? offerConfirm(o) : offerActions(o);
+      return;
+    }
+
+    const o = find(d.toggleOffer || d.delYes);
+    if (!o) return adminOffers();
+    hit.disabled = true;
+    try {
+      if (d.delYes) {
+        await api("/admin/offers/" + o.id, "DELETE");
+        toast(`${o.code} deleted`);
+      } else {
+        await api("/admin/offers/" + o.id, "PUT", {
+          code: o.code, title: o.title, percent: o.percent,
+          min_total: o.min_total, active: !o.active,
+        });
+        toast(o.active ? `${o.code} is off; it will not work at checkout`
+                       : `${o.code} is on`);
+      }
+      adminOffers();
+    } catch (err) { hit.disabled = false; toast(err.message); }
+  });
+
   onSubmit("#offerForm", async fd => {
     await api("/admin/offers", "POST", {
       code: fd.get("code"), title: fd.get("title"),
       percent: +fd.get("percent"), min_total: +fd.get("min_total") || 0,
     });
-    toast("Offer saved"); route();
+    toast("Offer saved"); adminOffers();
   });
 }
 
