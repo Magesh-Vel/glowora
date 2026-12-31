@@ -1172,13 +1172,24 @@ def customers(q: str = "", sort: str = "recent", limit: int = 25, offset: int = 
 
 
 @app.get("/api/admin/products")
-def admin_products(q: str = "", category: str = "", _=Depends(admin), db=Depends(get_db)):
+def admin_products(q: str = "", category: str = "", limit: int = 50, offset: int = 0,
+                   _=Depends(admin), db=Depends(get_db)):
+    """The catalogue, newest first, a page at a time.
+
+    This returned every product in one reply, however many there were, while
+    the order book directly below was already paged. The Products page reloads
+    this list on every pause in its search box, so a large catalogue was fetched
+    again and again to fill at most a screenful -- and each row carries its
+    full description, which the table does not print.
+    """
     s = select(Product)
     if q:
         s = s.where(Product.name.ilike(f"%{q}%"))
     if category:
         s = s.where(Product.category == category)
-    return [row(p) for p in db.scalars(s.order_by(Product.id.desc()))]
+    total = db.scalar(select(func.count()).select_from(s.subquery()))
+    s = s.order_by(Product.id.desc()).limit(max(1, min(limit, 100))).offset(max(0, offset))
+    return {"items": [row(p) for p in db.scalars(s)], "total": total}
 
 
 @app.get("/api/admin/orders")

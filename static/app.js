@@ -2832,41 +2832,43 @@ async function adminOffers() {
   });
 }
 
+const AP_PAGE = 50;
+
+// Says which filter emptied the list and offers to undo it. "No products
+// matched." named neither the search term nor the category, and the only Clear
+// on the page belongs to the form, which has nothing to do with either.
+const emptyProducts = f => f.q
+  ? `No product&rsquo;s name matches &ldquo;${esc(f.q)}&rdquo;${
+      f.category ? ` in ${esc(f.category)}` : ""}.
+     <br><button class="cta mt-18" data-ap-clear>Clear the search</button>`
+  : f.category
+    ? `Nothing in ${esc(f.category)} yet.
+       <br><button class="cta mt-18" data-ap-clear>Show all categories</button>`
+    : `No products yet. Use <strong>+ Add Product</strong> to add the first one.`;
+
 async function adminProducts() {
-  const q = adminProductFilter.q, cat = adminProductFilter.category;
-  const qs = new URLSearchParams();
-  if (q) qs.set("q", q);
-  if (cat) qs.set("category", cat);
-  const list = await api("/admin/products?" + qs);
+  // The whole page used to be rebuilt on every pause in the search box, every
+  // category change, and after every hide, show and save: the menu, the filters
+  // and the Add-a-product form along with the rows. So touching the search box
+  // after filling in that form threw the form away, uploaded image and all, and
+  // left nothing focused -- the box on screen afterwards was a new element
+  // carrying the old text, so the next letter typed went to the body. The shell
+  // is painted once here and only the rows reload, which is how the order book
+  // beside it already worked.
+  const f = adminProductFilter;
   view.innerHTML = `<div class="with-side">${adminSide("Products")}<section>
     <div class="shop-head"><h1 class="m-0">Products</h1>
       <button id="newBtn" class="btn-ghost btn-sm">+ Add Product</button></div>
     <div class="row mb-14">
-      <input id="apQ" placeholder="Search products" value="${esc(q)}" class="mw-240">
-      <select id="apCat" class="mw-200"><option value="">All categories</option>
-        ${CATS.map(c => `<option ${c === cat ? "selected" : ""}>${c}</option>`).join("")}</select>
+      <input id="apQ" class="mw-240" value="${esc(f.q)}" placeholder="Search products"
+        aria-label="Search products by name">
+      <select id="apCat" class="mw-200" aria-label="Show only one category">
+        <option value="">All categories</option>
+        ${CATS.map(c => `<option ${c === f.category ? "selected" : ""}>${c}</option>`).join("")}</select>
     </div>
-    ${list.length ? `<div class="scroll panel flush"><table class="orders">
-      <thead><tr><th scope="col">Product</th><th scope="col">Category</th>
-        <th scope="col">Price</th><th scope="col">Stock</th>
-        <th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
-      <tbody>${list.map(p => `<tr>
-        <td data-label="Product"><div class="row row-tight">
-          <span class="thumb-cell">${thumb(p)}</span>
-          <span>${esc(p.name)}</span></div></td>
-        <td data-label="Category">${esc(p.category)}</td>
-        <td data-label="Price">${money(p.price)}</td>
-        <td data-label="Stock">${p.stock} /
-          <span class="pill ${!p.active ? "bad" : p.stock === 0 ? "bad" : lowStock(p) ? "warn" : "ok"}">
-          ${!p.active ? "Hidden" : p.stock === 0 ? "Out of stock" : lowStock(p) ? "Low stock" : "Active"}</span></td>
-        <td data-label="Actions"><span class="acts"><button class="btn-link small" data-edit="${p.id}"
-            aria-label="Edit ${esc(p.name)}">Edit</button>
-          ${p.active
-            ? `<button class="btn-link small" data-hide="${p.id}"
-                 aria-label="Hide ${esc(p.name)} from the shop">Hide</button>`
-            : `<button class="btn-link small" data-show="${p.id}"
-                 aria-label="Put ${esc(p.name)} back in the shop">Show</button>`}</span></td>
-      </tr>`).join("")}</tbody></table></div>` : `<p class="empty">No products matched.</p>`}
+    <p class="small muted" id="apCount" role="status" aria-live="polite"></p>
+    <div id="apRows"></div>
+    <p class="more-wrap"><button class="btn-ghost" id="apMore" hidden>Load more</button></p>
 
     <div class="panel mt-20" id="formPanel">
       <h2 class="h-sm" id="formTitle">Add a product</h2>
@@ -2905,7 +2907,10 @@ async function adminProducts() {
   // shop. An edit now carries the product's own state, and Show is the one
   // control that changes it.
   let editing = null, editingActive = true;
+  let seq = 0, shown = 0, loaded = [];
   const form = $("#prodForm");
+  const rows = $("#apRows"), more = $("#apMore"), count = $("#apCount");
+
   const setImage = src => {
     $("#fImage").value = src || "";
     $("#preview").innerHTML = src ? `<img src="${esc(src)}" alt="Preview" class="preview-img">` : "";
@@ -2916,51 +2921,149 @@ async function adminProducts() {
     $("#formTitle").textContent = "Add a product";
   };
 
+  const rowHtml = p => `<tr>
+        <td data-label="Product"><div class="row row-tight">
+          <span class="thumb-cell">${thumb(p)}</span>
+          <span>${esc(p.name)}</span></div></td>
+        <td data-label="Category">${esc(p.category)}</td>
+        <td data-label="Price">${money(p.price)}</td>
+        <td data-label="Stock">${p.stock}
+          <span class="pill ${!p.active ? "bad" : p.stock === 0 ? "bad" : lowStock(p) ? "warn" : "ok"}">
+          ${!p.active ? "Hidden" : p.stock === 0 ? "Out of stock" : lowStock(p) ? "Low stock" : "Active"}</span></td>
+        <td data-label="Actions"><span class="acts"><button class="btn-link small" data-edit="${p.id}"
+            aria-label="Edit ${esc(p.name)}">Edit</button>
+          ${p.active
+            ? `<button class="btn-link small" data-hide="${p.id}"
+                 aria-label="Hide ${esc(p.name)} from the shop">Hide</button>`
+            : `<button class="btn-link small" data-show="${p.id}"
+                 aria-label="Put ${esc(p.name)} back in the shop">Show</button>`}</span></td>
+      </tr>`;
+
+  // Hiding has an endpoint of its own; putting something back does not, so that
+  // saves the product as it stands with active set -- the same PUT an edit
+  // uses, nothing else touched. Either way only the one row is redrawn, so
+  // pages already fetched with Load more stay on screen and the figure in the
+  // count stays right: a hidden product is still a product.
+  const setActive = async (id, active, btn) => {
+    const p = loaded.find(x => x.id === id);
+    if (!p) return load();
+    btn.disabled = true;
+    try {
+      if (active)
+        await api("/products/" + id, "PUT", {
+          name: p.name, category: p.category, description: p.description || "",
+          price: p.price, stock: p.stock, low_stock_at: p.low_stock_at,
+          image: p.image || "", active: true,
+        });
+      else
+        await api("/products/" + id, "DELETE");
+      p.active = active;
+      toast(active ? `${p.name} is back in the shop` : `${p.name} is hidden from the shop`);
+      const tr = btn.closest("tr");
+      if (!tr) return;
+      const t = document.createElement("template");
+      t.innerHTML = rowHtml(p);
+      bindRowButtons(t.content);
+      // The control the reader just pressed is replaced by its opposite, so the
+      // cursor goes onto that rather than falling to the top of the page.
+      const next = $("[data-hide],[data-show]", t.content);
+      tr.replaceWith(t.content);
+      next?.focus();
+    } catch (e) { btn.disabled = false; toast(e.message); }
+  };
+
+  const bindRowButtons = root => {
+    $$("[data-edit]", root).forEach(b => b.addEventListener("click", () => {
+      const p = loaded.find(x => x.id === +b.dataset.edit);
+      if (!p) return;
+      editing = p.id; editingActive = p.active;
+      $("#formTitle").textContent = "Editing: " + p.name;
+      form.elements.name.value = p.name;
+      form.elements.category.value = p.category;
+      form.elements.description.value = p.description;
+      form.elements.price.value = p.price;
+      form.elements.stock.value = p.stock;
+      form.elements.low_stock_at.value = p.low_stock_at;
+      setImage(p.image);
+      $("#formPanel").scrollIntoView({ behavior: "smooth", block: "center" });
+      // The form used to be scrolled to and left untouched, so a keyboard was
+      // still back on the table and had to tab the length of it to reach this.
+      $("#fName").focus({ preventScroll: true });
+    }));
+    $$("[data-hide]", root).forEach(b =>
+      b.addEventListener("click", () => setActive(+b.dataset.hide, false, b)));
+    $$("[data-show]", root).forEach(b =>
+      b.addEventListener("click", () => setActive(+b.dataset.show, true, b)));
+  };
+
+  // Bind only the rows just added, so rows already on the page keep the one
+  // listener they have rather than collecting another on every Load more.
+  const addRows = (items, tbody) => {
+    const t = document.createElement("template");
+    t.innerHTML = items.map(rowHtml).join("");
+    bindRowButtons(t.content);
+    tbody.append(t.content);
+  };
+
+  const clearFilters = () => {
+    f.q = ""; f.category = "";
+    $("#apQ").value = ""; $("#apCat").value = "";
+    load();
+    $("#apQ").focus();
+  };
+
+  const load = async (append = false) => {
+    const mine = ++seq;
+    if (!append) shown = 0;
+    rows.setAttribute("aria-busy", "true");
+    more.disabled = true;
+    const qs = new URLSearchParams({ limit: AP_PAGE, offset: shown });
+    if (f.q) qs.set("q", f.q);
+    if (f.category) qs.set("category", f.category);
+    try {
+      const { items, total } = await api("/admin/products?" + qs);
+      if (mine !== seq) return;        // a newer search has overtaken this one
+      loaded = append ? loaded.concat(items) : items;
+      shown += items.length;
+      const tbody = append && $("tbody", rows);
+      if (tbody) addRows(items, tbody);
+      else {
+        rows.innerHTML = items.length
+          ? `<div class="scroll panel flush"><table class="orders">
+              <thead><tr><th scope="col">Product</th><th scope="col">Category</th>
+                <th scope="col">Price</th><th scope="col">Stock</th>
+                <th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody></tbody></table></div>`
+          : `<p class="empty">${emptyProducts(f)}</p>`;
+        if (items.length) addRows(items, $("tbody", rows));
+        else $$("[data-ap-clear]", rows).forEach(b =>
+          b.addEventListener("click", clearFilters));
+      }
+      count.textContent = !total ? ""
+        : shown < total ? `Showing ${shown} of ${plural(total, "product")}`
+        : plural(total, "product");
+      more.hidden = shown >= total;
+      more.textContent = `Load more (${total - shown} to go)`;
+    } catch (e) {
+      if (mine !== seq) return;
+      rows.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+      count.textContent = "";
+      more.hidden = true;
+    } finally {
+      if (mine === seq) { rows.removeAttribute("aria-busy"); more.disabled = false; }
+    }
+  };
+
   let t;
   $("#apQ").addEventListener("input", e => {
-    clearTimeout(t); adminProductFilter.q = e.target.value;
-    t = setTimeout(adminProducts, 220);
+    f.q = e.target.value;
+    clearTimeout(t); t = setTimeout(() => load(), 220);
   });
-  $("#apCat").addEventListener("change", e => {
-    adminProductFilter.category = e.target.value; adminProducts();
-  });
+  $("#apCat").addEventListener("change", e => { f.category = e.target.value; load(); });
+  more.addEventListener("click", () => load(true));
   $("#newBtn").addEventListener("click", () => { reset(); $("#fName").focus(); });
   $("#resetBtn").addEventListener("click", reset);
 
-  $$("[data-edit]").forEach(b => b.addEventListener("click", () => {
-    const p = list.find(x => x.id === +b.dataset.edit);
-    editing = p.id; editingActive = p.active;
-    $("#formTitle").textContent = "Editing: " + p.name;
-    form.elements.name.value = p.name;
-    form.elements.category.value = p.category;
-    form.elements.description.value = p.description;
-    form.elements.price.value = p.price;
-    form.elements.stock.value = p.stock;
-    form.elements.low_stock_at.value = p.low_stock_at;
-    setImage(p.image);
-    $("#formPanel").scrollIntoView({ behavior: "smooth", block: "center" });
-  }));
-  $$("[data-hide]").forEach(b => b.addEventListener("click", async () => {
-    b.disabled = true;
-    try { await api("/products/" + b.dataset.hide, "DELETE"); toast("Product hidden"); adminProducts(); }
-    catch (e) { b.disabled = false; toast(e.message); }
-  }));
-  // There is no endpoint for this one, so it saves the product as it stands
-  // with active set: the same PUT an edit uses, nothing else touched.
-  $$("[data-show]").forEach(b => b.addEventListener("click", async () => {
-    const p = list.find(x => x.id === +b.dataset.show);
-    if (!p) return adminProducts();
-    b.disabled = true;
-    try {
-      await api("/products/" + p.id, "PUT", {
-        name: p.name, category: p.category, description: p.description || "",
-        price: p.price, stock: p.stock, low_stock_at: p.low_stock_at,
-        image: p.image || "", active: true,
-      });
-      toast(`${p.name} is back in the shop`);
-      adminProducts();
-    } catch (e) { b.disabled = false; toast(e.message); }
-  }));
   $("#fFile").addEventListener("change", async e => {
     const file = e.target.files[0];
     if (!file) return;
@@ -2982,13 +3085,21 @@ async function adminProducts() {
         image: fd.get("image") || "", active: editing ? editingActive : true,
       };
       await api("/products" + (editing ? "/" + editing : ""), editing ? "PUT" : "POST", body);
-      toast(editing ? "Product updated" : "Product added");
-      adminProducts();
+      const added = !editing;
+      toast(added ? "Product added" : "Product updated");
+      // The page is no longer rebuilt around it, so the form is cleared here;
+      // it used to be emptied as a side effect of the whole view being redrawn.
+      reset();
+      await load();
+      if (added) $("#fName").focus();
     } catch (err) {
       toast(err.message);
     } finally { btn.disabled = false; }
   });
+
+  await load();
 }
+
 const adminProductFilter = { q: "", category: "" };
 
 /* ---------- shared form helper ---------- */
