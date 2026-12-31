@@ -2236,8 +2236,18 @@ const fmtDay = d => {
                      "Nov","Dec"][+m - 1]} ${y}`;
 };
 
+const adminReportDays = { days: 14 };
+const REPORT_PERIODS = [7, 14, 30, 90];
+
+// At 90 days there is a date under every one of 90 bars, each in a 14px box:
+// they collide into a grey smear. Thin them, keeping every span so the labels
+// stay in step with the bars, and always keep the most recent day.
+const dayLabel = (pts, i, every) =>
+  (pts.length - 1 - i) % every === 0
+    ? `${pts[i].day.slice(8)}/${pts[i].day.slice(5, 7)}` : "";
+
 async function adminReports() {
-  const r = await api("/admin/report?days=14");
+  const r = await api("/admin/report?days=" + adminReportDays.days);
   const pts = fillDays(r.points, r.days);
   const totalSales = pts.reduce((s, p) => s + p.sales, 0);
   const totalOrders = pts.reduce((s, p) => s + p.orders, 0);
@@ -2245,11 +2255,15 @@ async function adminReports() {
   const scale = niceMax(Math.max(...pts.map(p => p.sales), 0));
   const avg = totalOrders ? Math.round(totalSales / totalOrders) : 0;
   const sold = totalOrders > 0;
+  const every = Math.ceil(pts.length / 14);   // how often to print a date
 
   view.innerHTML = `<div class="with-side">${adminSide("Reports")}<section>
-    <h1>Sales Report</h1>
-    <p class="muted small">The last ${r.days} days, to ${fmtDay(pts[pts.length - 1].day)}.
-      Cancelled orders are left out.</p>
+    <div class="shop-head"><h1 class="m-0">Sales Report</h1>
+      <select id="rpDays" class="mw-200" aria-label="How far back to report">
+        ${REPORT_PERIODS.map(n => `<option value="${n}" ${n === r.days ? "selected" : ""}
+          >Last ${n} days</option>`).join("")}</select></div>
+    <p class="muted small" role="status">The last ${plural(r.days, "day")}, to
+      ${fmtDay(pts[pts.length - 1].day)}. Cancelled orders are left out.</p>
 
     <div class="stats">
       <div class="stat"><div class="k">Orders</div><div class="v">${totalOrders}</div></div>
@@ -2277,22 +2291,24 @@ async function adminReports() {
             </div>
           </div>
           <div class="chart-x" aria-hidden="true">
-            ${pts.map(p => `<span>${p.day.slice(8)}/${p.day.slice(5, 7)}</span>`).join("")}
+            ${pts.map((p, i) => `<span>${dayLabel(pts, i, every)}</span>`).join("")}
           </div>
         </div>
       </figure>`
         : `<p class="empty">No sales in the last ${r.days} days.</p>`}
     </div>
 
-    ${sold ? `<div class="scroll panel flush mt-18"><table>
-      <thead><tr><th>Date</th><th class="num">Orders</th><th class="num">Sales</th></tr></thead>
+    ${sold ? `<div class="scroll panel flush mt-18"><table class="orders">
+      <thead><tr><th scope="col">Date</th><th scope="col" class="num">Orders</th>
+        <th scope="col" class="num">Sales</th></tr></thead>
       <tbody>${pts.filter(p => p.orders).map(p => `<tr>
-        <td>${fmtDay(p.day)}</td><td class="num">${p.orders}</td>
-        <td class="num">${money(p.sales)}</td></tr>`).join("")}
+        <td data-label="Date">${fmtDay(p.day)}</td>
+        <td data-label="Orders" class="num">${p.orders}</td>
+        <td data-label="Sales" class="num">${money(p.sales)}</td></tr>`).join("")}
       </tbody>
-      <tfoot><tr><td><strong>Total</strong></td>
-        <td class="num"><strong>${totalOrders}</strong></td>
-        <td class="num"><strong>${money(totalSales)}</strong></td></tr></tfoot>
+      <tfoot><tr><td data-label="Total"><strong>Total</strong></td>
+        <td data-label="Orders" class="num"><strong>${totalOrders}</strong></td>
+        <td data-label="Sales" class="num"><strong>${money(totalSales)}</strong></td></tr></tfoot>
       </table>
       <p class="small muted caption">Days without an order are left out of the table;
         the chart still shows them.</p></div>` : ""}
@@ -2303,6 +2319,11 @@ async function adminReports() {
   // in deploy/nginx.conf refuses those: assigning through el.style is not an
   // inline style as far as CSP is concerned, so the bars still draw.
   $$("[data-height]").forEach(i => { i.style.height = i.dataset.height + "%"; });
+
+  $("#rpDays").addEventListener("change", e => {
+    adminReportDays.days = +e.target.value;
+    adminReports();
+  });
 }
 
 // The Status column reported Active or Off and gave no way to change either:

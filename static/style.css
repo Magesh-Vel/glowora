@@ -318,6 +318,9 @@ img.hero-img,img.cat-img{display:block;width:100%;height:auto;object-fit:cover;
   .orders td[data-label="Product"]{display:block;text-align:left;padding-top:8px}
   .orders td[data-label="Product"]::before{display:block;margin-bottom:4px}
   .orders td[data-label="Actions"]{padding-top:8px}
+  /* the totals row becomes its own card, marked off from the days above it */
+  .orders tfoot{display:block;width:100%}
+  .orders tfoot tr{border-width:2px}
 }
 .acts{display:inline-flex;gap:12px;align-items:center}
 /* a long review folds away rather than stretching its row */
