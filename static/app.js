@@ -129,10 +129,14 @@ async function toggleWish(id, btn) {
   try {
     await api("/wishlist/" + id, on ? "DELETE" : "POST");
     on ? wishIds.delete(id) : wishIds.add(id);
-    btn?.setAttribute("aria-pressed", String(!on));
+    markWish(btn, !on);
     toast(on ? "Removed from wishlist" : "Added to wishlist");
     refreshBadges();
-    if (currentRoute() === "wishlist") route();
+    // Removing from the wishlist page used to redraw it: the page blanked to
+    // "Loading…", fetched the list again and scrolled back to the top, so
+    // clearing the eighteenth of twenty sent the reader to the first. Take the
+    // one card out instead. Anything other than a removal still redraws.
+    if (currentRoute() === "wishlist") { if (on) dropWishCard(id); else route(); }
   } catch (e) { toast(e.message); }
 }
 
@@ -208,8 +212,25 @@ function reviewsBlock(p) {
       : `<p class="empty">No reviews yet. Be the first to review this product.</p>`}`;
 }
 
+// The heart is a toggle, so its name has to say what pressing it will do now.
+// The markup said "Add to wishlist" whatever the state, which was wrong on
+// every card of the wishlist page, where everything is saved by definition.
+const wishLabel = (name, saved) =>
+  saved ? `Remove ${name} from wishlist` : `Add ${name} to wishlist`;
+const wishTitle = saved => saved ? "Remove from wishlist" : "Add to wishlist";
+// Used after a toggle, so the name changes with the state rather than keeping
+// whatever it was rendered with.
+function markWish(btn, saved) {
+  if (!btn) return;
+  btn.setAttribute("aria-pressed", String(saved));
+  const name = btn.dataset.wishName;
+  if (name) btn.setAttribute("aria-label", wishLabel(name, saved));
+  btn.title = wishTitle(saved);
+}
+
 function productCard(p) {
   const out = p.stock === 0;
+  const saved = wishIds.has(p.id);
   return `<article class="product">
     <a href="#/product/${p.id}" aria-label="${esc(p.name)}">${thumb(p)}</a>
     <div class="body">
@@ -221,8 +242,9 @@ function productCard(p) {
         <button class="btn-sm add" data-add="${p.id}" data-max="${ceiling(p)}"
           ${out ? "disabled" : ""}>
           ${out ? "Unavailable" : "Add to Cart"}</button>
-        <button class="heart btn-sm" data-wish="${p.id}" aria-pressed="${wishIds.has(p.id)}"
-          aria-label="Add ${esc(p.name)} to wishlist" title="Add to wishlist"
+        <button class="heart btn-sm" data-wish="${p.id}" data-wish-name="${esc(p.name)}"
+          aria-pressed="${saved}" aria-label="${esc(wishLabel(p.name, saved))}"
+          title="${wishTitle(saved)}"
           ><span aria-hidden="true">&#9825;</span></button>
       </div>
     </div></article>`;
@@ -1017,14 +1039,41 @@ pages.cart = async () => {
   });
 };
 
+// An empty wishlist is a dead end unless it points somewhere, and the same
+// markup has to serve both the first render and the moment the last card goes.
+const emptyWish = () => `<p class="empty">Nothing saved yet.
+  Press the <span aria-hidden="true">&#9825;</span><span class="sr-only">heart</span>
+  on any product to keep it here.<br><a class="cta mt-18" href="#/shop">Browse the shop</a></p>`;
+const savedCount = n => n ? `${plural(n, "product")} saved` : "";
+
+// Takes one card out of the grid without going back to the server. Keeps the
+// count and the empty state honest, which a redraw used to do for free.
+function dropWishCard(id) {
+  const card = $(`[data-wish="${id}"]`)?.closest("article.product");
+  const grid = card?.parentElement;
+  if (!card || !grid) return route();          // not the shape we expected
+  card.remove();
+  const left = $$("article.product", grid).length;
+  const count = $("#wishCount");
+  if (count) count.textContent = savedCount(left);
+  if (!left) grid.replaceWith(...wrap(emptyWish()));
+}
+// innerHTML on a fragment, so a string of markup can replace a live element
+const wrap = html => {
+  const t = document.createElement("template");
+  t.innerHTML = html;
+  return [...t.content.childNodes];      // materialised: replaceWith empties the live list
+};
+
 pages.wishlist = async () => {
   if (!loggedIn()) return needLogin("Wishlist");
   const list = await api("/wishlist");
   wishIds = new Set(list.map(p => p.id)); refreshBadges();
   view.innerHTML = `<div class="with-side with-side-mid">${accountSide("Wishlist")}<section>
     <h1>Wishlist</h1>
-    ${list.length ? productGrid(list)
-      : `<p class="empty">Nothing saved yet. Tap the &#9825; on any product.</p>`}
+    <p class="muted small" id="wishCount" role="status" aria-live="polite"
+      >${savedCount(list.length)}</p>
+    ${list.length ? productGrid(list) : emptyWish()}
   </section></div>`;
 };
 

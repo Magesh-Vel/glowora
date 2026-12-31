@@ -366,6 +366,10 @@ tfoot td{border-top:2px solid var(--line)}
 .pill.bad{background:#fbe6e8;color:var(--bad)}
 
 .empty{text-align:center;padding:50px 20px;color:var(--muted)}
+/* Visible to a screen reader, not on screen. For the word behind a glyph that
+   is decoration to a sighted reader and silence to everyone else. */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;
+  overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 
 /* ---------- sign-in prompt ----------
    Stands in for a page that needs an account. It sits in the middle of the
