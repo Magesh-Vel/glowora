@@ -1143,25 +1143,37 @@ pages.account = async () => {
         <input id="pName" name="name" value="${esc(me.name)}" required maxlength="80" autocomplete="name">
         <label for="pPhone">Phone</label>
         <input id="pPhone" name="phone" value="${esc(me.phone)}" maxlength="10" inputmode="numeric"
-               pattern="[6-9][0-9]{9}" autocomplete="tel"
+               pattern="[6-9][0-9]{9}" autocomplete="tel" aria-describedby="pPhoneHint"
                title="10 digits, starting with 6, 7, 8 or 9">
-        <p class="small muted">10 digits, starting with 6, 7, 8 or 9. Leave blank if you prefer.</p>
+        <p class="small muted" id="pPhoneHint">10 digits, starting with 6, 7, 8 or 9.
+          Leave blank if you prefer.</p>
         <label for="pEmail">Email</label>
-        <input id="pEmail" value="${esc(me.email)}" readonly>
-        <p class="small muted">Email cannot be changed.</p>
+        <input id="pEmail" value="${esc(me.email)}" readonly aria-describedby="pEmailHint">
+        <p class="small muted" id="pEmailHint">Email cannot be changed.</p>
         <button>Save changes</button>
       </form>
     </div>
     <div class="panel form-narrow mt-18">
       <h2 class="h-sm">Change password</h2>
-      <form id="pwForm">
+      <p class="small muted" id="pwWarn">Changing this signs you out everywhere else.
+        You will stay signed in here.</p>
+      <form id="pwForm" aria-describedby="pwWarn">
+        <!-- A password manager needs something to file the new password
+             against, and looks inside this form to find it. Hidden from sight
+             and from the tab order, but still a real field. -->
+        <label class="sr-only" for="pwUser">Email</label>
+        <input class="sr-only" id="pwUser" name="username" value="${esc(me.email)}"
+               readonly tabindex="-1" autocomplete="username">
         <label for="cur">Current password</label>
-        <input id="cur" name="current" type="password" minlength="8" required autocomplete="current-password">
+        <input id="cur" name="current" type="password" minlength="8" maxlength="128"
+               required autocomplete="current-password">
         <label for="new">New password</label>
-        <input id="new" name="new" type="password" minlength="8" required autocomplete="new-password">
+        <input id="new" name="new" type="password" minlength="8" maxlength="128"
+               required autocomplete="new-password" aria-describedby="pwHint">
+        <p class="small muted" id="pwHint">8 to 128 characters. A passphrase is fine.</p>
         <label for="confirm">Confirm new password</label>
-        <input id="confirm" name="confirm" type="password" minlength="8" required
-               autocomplete="new-password">
+        <input id="confirm" name="confirm" type="password" minlength="8" maxlength="128"
+               required autocomplete="new-password">
         <button class="btn-ghost mt-18">Update password</button>
       </form>
     </div>
