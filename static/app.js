@@ -150,8 +150,12 @@ const stars = n => {
 // always one decimal, so the page never mixes "4.5" with a bare "3"
 const score = n => Number(n || 0).toFixed(1);
 const starLabel = (rating, count) => count
-  ? `${score(rating)} out of 5, ${count} review${count === 1 ? "" : "s"}`
+  ? `${score(rating)} out of 5, ${plural(count, "review")}`
   : "No reviews yet";
+// stars() draws glyphs; on their own a screen reader gets five characters and
+// no number, so the figure is spelled out beside them.
+const ratingCell = n => `<span aria-hidden="true">${stars(n)}</span
+  ><span class="sr-only">${n} out of 5</span>`;
 // compact line for product cards
 const ratingLine = p => p.reviews
   ? `<div class="small rating" title="${starLabel(p.rating, p.reviews)}">
@@ -162,7 +166,7 @@ const ratingLine = p => p.reviews
 const reviewCard = (r, mine) => `<article class="review">
   <div class="row between">
     <div>
-      <span class="stars">${stars(r.rating)}</span>
+      ${ratingCell(r.rating)}
       <strong>${esc(r.name || "Customer")}</strong>
       <span class="pill ok small">Verified purchase</span>
     </div>
@@ -180,7 +184,7 @@ const reviewForm = (pid, existing) => `<form id="reviewForm" class="panel" data-
   <label for="rvRating">Your rating</label>
   <select id="rvRating" name="rating" required>
     ${[5, 4, 3, 2, 1].map(n => `<option value="${n}" ${existing && existing.rating === n ? "selected" : ""}>
-      ${"&#9733;".repeat(n)} ${n} star${n === 1 ? "" : "s"}</option>`).join("")}
+      ${"&#9733;".repeat(n)} ${plural(n, "star")}</option>`).join("")}
   </select>
   <label for="rvBody">Your review <span class="muted small">(optional)</span></label>
   <textarea id="rvBody" name="body" maxlength="1000"
@@ -787,7 +791,7 @@ pages.product = async (id) => {
       <div class="gallery">
         <div class="main" id="mainImg">${p.image
           ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" width="900" height="900"
-              decoding="async">`
+              fetchpriority="high" decoding="async">`
           : `<div class="initials initials-lg" role="img" aria-label="${esc(p.name)}"
             ><span aria-hidden="true">${esc(initials(p.name))}</span></div>`}</div>
         ${imgs.length > 1 ? `<div class="strip">${imgs.map((src, i) =>
@@ -797,8 +801,9 @@ pages.product = async (id) => {
       <div>
         <h1>${esc(p.name)}</h1>
         <p class="rating">${p.reviews
-          ? `${stars(p.rating)} <strong>${score(p.rating)}</strong>
-             <button class="btn-link small" id="toReviews">${p.reviews} review${p.reviews === 1 ? "" : "s"}</button>`
+          ? `<span aria-hidden="true">${stars(p.rating)}</span>
+             <strong>${score(p.rating)}</strong><span class="sr-only"> out of 5</span>
+             <button class="btn-link small" id="toReviews">${plural(p.reviews, "review")}</button>`
           : `<span class="muted small">No reviews yet</span>`}</p>
         <p class="price price-lg">${money(p.price)}</p>
         <p class="${stockClass(p.stock)}">Availability: ${stockText(p.stock)}</p>
@@ -819,8 +824,11 @@ pages.product = async (id) => {
         <div class="row">
           <button id="addBtn" ${p.stock === 0 ? "disabled" : ""}>
             ${p.stock === 0 ? "Out of stock" : "Add to Cart"}</button>
-          <button class="heart" data-wish="${p.id}" aria-pressed="${wishIds.has(p.id)}">
-            &#9825; Wishlist</button>
+          <button class="heart" data-wish="${p.id}" data-wish-name="${esc(p.name)}"
+            aria-pressed="${wishIds.has(p.id)}"
+            aria-label="${esc(wishLabel(p.name, wishIds.has(p.id)))}"
+            title="${wishTitle(wishIds.has(p.id))}"
+            ><span aria-hidden="true">&#9825;</span> Wishlist</button>
         </div>
       </div>
     </div>
@@ -2316,11 +2324,6 @@ async function adminAlerts() {
 }
 
 const adminReviewFilter = { q: "", rating: "" };
-
-// stars() draws glyphs; on their own a screen reader gets five characters and
-// no number, so the figure is spelled out beside them.
-const ratingCell = n => `<span aria-hidden="true">${stars(n)}</span
-  ><span class="sr-only">${n} out of 5</span>`;
 
 // A review runs to a thousand characters. A long one is folded away rather
 // than stretching the row, and opens in place.
