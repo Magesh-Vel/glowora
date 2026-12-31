@@ -320,6 +320,12 @@ img.hero-img,img.cat-img{display:block;width:100%;height:auto;object-fit:cover;
   .orders td[data-label="Actions"]{padding-top:8px}
 }
 .acts{display:inline-flex;gap:12px;align-items:center}
+/* a long review folds away rather than stretching its row */
+.rv summary{cursor:pointer;color:var(--plum);text-decoration:underline}
+.rv[open] summary{margin-bottom:2px}
+@media (min-width:641px){
+  table.orders td[data-label="Review"]{max-width:420px}
+}
 table{width:100%;border-collapse:collapse;font-size:.92rem;background:var(--white)}
 th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
 th{font-size:.78rem;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);

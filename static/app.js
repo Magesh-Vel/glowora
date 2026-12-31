@@ -2033,35 +2033,140 @@ async function adminAlerts() {
   </section></div>`;
 }
 
+const adminReviewFilter = { q: "", rating: "" };
+
+// stars() draws glyphs; on their own a screen reader gets five characters and
+// no number, so the figure is spelled out beside them.
+const ratingCell = n => `<span aria-hidden="true">${stars(n)}</span
+  ><span class="sr-only">${n} out of 5</span>`;
+
+// A review runs to a thousand characters. A long one is folded away rather
+// than stretching the row, and opens in place.
+const reviewBody = r => !r.body
+  ? `<span class="muted">No comment</span>`
+  : r.body.length <= 180
+    ? esc(r.body)
+    : `<details class="rv"><summary class="small">${plural(r.body.split(/\s+/).length,
+        "word")} &mdash; read it</summary><p class="small m-0 mt-4">${esc(r.body)}</p></details>`;
+
+const reviewRow = r => `<tr>
+  <td data-label="Product" class="small">${esc(r.product)}</td>
+  <td data-label="Rating" class="small nowrap">${ratingCell(r.rating)}</td>
+  <td data-label="Review" class="small">${reviewBody(r)}</td>
+  <td data-label="Customer" class="small">${esc(r.name)}
+    <div class="muted">${esc(r.email)}</div></td>
+  <td data-label="Date" class="small nowrap">${fmtDate(r.created)}</td>
+  <td data-label="Actions">${reviewActions(r)}</td>
+</tr>`;
+
+const reviewActions = r => `<button class="btn-link small" data-drop="${r.id}"
+  aria-label="Delete the review of ${esc(r.product)} by ${esc(r.name)}">Delete</button>`;
+
+const reviewConfirm = r => `<span class="acts">
+  <span class="small">Delete this for good?</span>
+  <button class="btn-bad btn-sm" data-drop-yes="${r.id}">Delete</button>
+  <button class="btn-link small" data-drop-no="${r.id}">Keep it</button></span>`;
+
+// The list used to be fetched whole, and the empty state said the same thing
+// twice: "Nothing to moderate yet." above "No reviews have been written yet."
 async function adminReviews() {
-  const list = await api("/admin/reviews");
-  const avg = list.length
-    ? (list.reduce((s, r) => s + r.rating, 0) / list.length).toFixed(1) : null;
+  const f = adminReviewFilter;
   view.innerHTML = `<div class="with-side">${adminSide("Reviews")}<section>
     <h1>Reviews</h1>
-    <p class="muted small">${list.length
-      ? `${list.length} review${list.length === 1 ? "" : "s"} · ${avg} stars on average`
-      : "Nothing to moderate yet."}</p>
-    ${list.length ? `<div class="scroll panel flush"><table>
-      <thead><tr><th>Product</th><th>Rating</th><th>Review</th><th>Customer</th><th>Date</th><th></th></tr></thead>
-      <tbody>${list.map(r => `<tr>
-        <td class="small">${esc(r.product)}</td>
-        <td class="small nowrap">${stars(r.rating)}</td>
-        <td class="small">${r.body ? esc(r.body) : `<span class="muted">No comment</span>`}</td>
-        <td class="small">${esc(r.name)}<br><span class="muted">${esc(r.email)}</span></td>
-        <td class="small nowrap">${fmtDate(r.created)}</td>
-        <td><button class="btn-link small" data-drop="${r.id}">Delete</button></td>
-      </tr>`).join("")}</tbody></table></div>`
-      : `<p class="empty">No reviews have been written yet.</p>`}
+    <div class="row mb-14">
+      <input id="rvQ" class="mw-240" value="${esc(f.q)}" placeholder="Product, customer or wording"
+        aria-label="Search reviews by product, customer or what they wrote">
+      <select id="rvStars" class="mw-200" aria-label="Show only one rating">
+        <option value="">Every rating</option>
+        ${[5, 4, 3, 2, 1].map(n =>
+          `<option value="${n}" ${String(n) === f.rating ? "selected" : ""}
+            >${plural(n, "star")}</option>`).join("")}</select>
+    </div>
+    <p class="muted small" id="rvCount" role="status" aria-live="polite"></p>
+    <div id="rvList"></div>
+    <p class="more-wrap"><button class="btn-ghost" id="rvMore" hidden>Load more</button></p>
   </section></div>`;
 
-  $$("[data-drop]").forEach(b => b.addEventListener("click", async () => {
+  let seq = 0, shown = 0, page = [];
+  const PAGE = 25;
+  const list = $("#rvList"), more = $("#rvMore"), count = $("#rvCount");
+
+  const load = async (append = false) => {
+    const mine = ++seq;
+    if (!append) { shown = 0; page = []; }
+    list.setAttribute("aria-busy", "true");
+    more.disabled = true;
+    const qs = new URLSearchParams({ limit: PAGE, offset: shown });
+    if (f.q) qs.set("q", f.q);
+    if (f.rating) qs.set("rating", f.rating);
     try {
-      await api("/reviews/" + b.dataset.drop, "DELETE");
-      toast("Review removed");
-      await adminReviews();
-    } catch (e) { toast(e.message); }
-  }));
+      const { items, total, average } = await api("/admin/reviews?" + qs);
+      if (mine !== seq) return;        // a newer search has overtaken this one
+      shown += items.length;
+      page = append ? page.concat(items) : items;
+      const tbody = append && $("tbody", list);
+      if (tbody) tbody.insertAdjacentHTML("beforeend", items.map(reviewRow).join(""));
+      else list.innerHTML = items.length
+        ? `<div class="scroll panel flush"><table class="orders">
+            <thead><tr><th scope="col">Product</th><th scope="col">Rating</th>
+              <th scope="col">Review</th><th scope="col">Customer</th>
+              <th scope="col">Date</th>
+              <th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>${items.map(reviewRow).join("")}</tbody></table></div>`
+        : `<p class="empty">${f.q || f.rating
+            ? "No review matches that. Clear the search or choose another rating."
+            : "No reviews have been written yet."}</p>`;
+      // the average comes from the server, over everything that matched, not
+      // from the rows on screen
+      count.textContent = total
+        ? `Showing ${shown} of ${plural(total, "review")} · ${average} stars on average`
+        : "";
+      more.hidden = shown >= total;
+      more.textContent = `Load more (${total - shown} to go)`;
+      bindDrop();
+    } catch (e) {
+      if (mine !== seq) return;
+      list.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+      count.textContent = "";
+      more.hidden = true;
+    } finally {
+      if (mine === seq) { list.removeAttribute("aria-busy"); more.disabled = false; }
+    }
+  };
+
+  // Bound to the tbody, which every full render replaces; view would survive
+  // and collect one listener per render.
+  let dropBound = null;
+  function bindDrop() {
+    const tb = $("tbody", list);
+    if (!tb || tb === dropBound) return;
+    dropBound = tb;
+    tb.addEventListener("click", async e => {
+      const hit = e.target.closest("[data-drop],[data-drop-yes],[data-drop-no]");
+      if (!hit) return;
+      const id = hit.dataset.drop || hit.dataset.dropYes || hit.dataset.dropNo;
+      const r = page.find(x => x.id === +id);
+      const td = hit.closest("td");
+      if (!r || !td) return load();
+      if (hit.dataset.drop) { td.innerHTML = reviewConfirm(r); return; }
+      if (hit.dataset.dropNo) { td.innerHTML = reviewActions(r); return; }
+      hit.disabled = true;
+      try {
+        await api("/reviews/" + r.id, "DELETE");
+        toast("Review removed");
+        await load();
+      } catch (err) { hit.disabled = false; toast(err.message); }
+    });
+  }
+
+  let t;
+  $("#rvQ").addEventListener("input", e => {
+    f.q = e.target.value;
+    clearTimeout(t); t = setTimeout(() => load(), 300);
+  });
+  $("#rvStars").addEventListener("change", e => { f.rating = e.target.value; load(); });
+  more.addEventListener("click", () => load(true));
+  load();
 }
 
 /* ---------- sales report ---------- */

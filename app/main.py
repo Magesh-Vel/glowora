@@ -788,15 +788,37 @@ def delete_review(rid: int, user=Depends(current_user), db=Depends(get_db)):
 
 
 @app.get("/api/admin/reviews")
-def admin_reviews(_=Depends(admin), db=Depends(get_db)):
+def admin_reviews(q: str = "", rating: int = 0, limit: int = 25, offset: int = 0,
+                  _=Depends(admin), db=Depends(get_db)):
+    """Reviews with who wrote them, a page at a time.
+
+    This used to return every review in one response. The average is worked
+    out over the whole filtered set rather than the page, so paging cannot
+    quietly turn "3.8 stars on average" into the average of twenty-five.
+    """
+    if rating and not 1 <= rating <= 5:
+        raise HTTPException(400, "A rating is a whole number from 1 to 5")
+    s = (select(Review, User.name, User.email, Product.name)
+         .join(User, User.id == Review.user_id)
+         .join(Product, Product.id == Review.product_id))
+    if q:
+        term = f"%{q.strip()}%"
+        s = s.where(or_(Product.name.ilike(term), User.name.ilike(term),
+                        User.email.ilike(term), Review.body.ilike(term)))
+    if rating:
+        s = s.where(Review.rating == rating)
+
+    counted = s.with_only_columns(Review.id.label("id"),
+                                  Review.rating.label("rating")).subquery()
+    total, avg = db.execute(
+        select(func.count(counted.c.id), func.avg(counted.c.rating))).one()
     rows = db.execute(
-        select(Review, User.name, User.email, Product.name)
-        .join(User, User.id == Review.user_id)
-        .join(Product, Product.id == Review.product_id)
-        .order_by(Review.id.desc())
-    ).all()
-    return [row(r) | {"name": n, "email": e, "product": pname}
-            for r, n, e, pname in rows]
+        s.order_by(Review.id.desc())
+         .limit(max(1, min(limit, 100))).offset(max(0, offset))).all()
+    return {"items": [row(r) | {"name": n, "email": e, "product": pname}
+                      for r, n, e, pname in rows],
+            "total": total,
+            "average": round(float(avg), 1) if avg is not None else None}
 
 
 # ---------- wishlist ----------
