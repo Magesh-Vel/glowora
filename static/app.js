@@ -257,6 +257,10 @@ const productGrid = (list, cls = "") => list.length
 // An offer's condition, said once and derived from the data, so a card never
 // states it twice. The stored title is not printed: every title in the data
 // restates the percentage and the minimum, which is what these two lines say.
+// offerCondition reads as the tail of a sentence ("on any order"), so it needs
+// a capital when it starts one. Done before escaping: patching the first letter
+// afterwards would miss anything that escaped into an entity.
+const sentence = s => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 const offerCondition = o => o.min_total
   ? `on orders from ${money(o.min_total)}` : "on any order";
 // The strongest offer on the board: the biggest cut, and where two match, the
@@ -445,13 +449,27 @@ pages.categories = async () => {
 
 pages.offers = async () => {
   const offers = await api("/offers");
+  // Most of these carry a minimum, and the basket is on this device, so the
+  // page can say which ones it already reaches. Without it the only way to
+  // find out was to apply a code and be turned away by the cart. One extra
+  // request, and only when there is a basket to measure.
+  const ids = Object.keys(store.cart).map(Number);
+  let subtotal = 0;
+  if (ids.length) {
+    const { items } = await api("/products?limit=100").catch(() => ({ items: [] }));
+    subtotal = items.reduce((t, p) => t + p.price * (store.cart[p.id] || 0), 0);
+  }
+  const reaches = o => !o.min_total || subtotal >= o.min_total;
   view.innerHTML = `<p class="crumb"><a href="#/">Home</a> / Offers</p>
     <h1>Offers</h1>
     ${offers.length ? `<div class="grid grid-230">
       ${offers.map(o => `<article class="card offer">
         <h2 class="offer-pc">${o.percent}% off</h2>
-        <p class="small muted m-0">${esc(offerCondition(o)).replace(/^o/, "O")}.</p>
+        <p class="small muted m-0">${esc(sentence(offerCondition(o)))}.</p>
         <p class="m-0"><span class="code">${esc(o.code)}</span></p>
+        ${subtotal ? `<p class="small m-0 ${reaches(o) ? "ok" : "muted"}">${reaches(o)
+          ? "Your cart reaches this."
+          : `Your cart is ${money(o.min_total - subtotal)} short.`}</p>` : ""}
         <div class="offer-acts">
           <button class="btn-ghost btn-sm" data-copy="${esc(o.code)}">Copy code</button>
           <button class="btn-sm" data-apply="${esc(o.code)}">Apply to cart</button>
@@ -475,7 +493,17 @@ pages.offers = async () => {
     }
   }));
   $$("[data-apply]").forEach(b => b.addEventListener("click", () => {
-    store.coupon = b.dataset.apply;       // the cart picks this up and applies it
+    const code = b.dataset.apply;
+    store.coupon = code;                  // the cart picks this up and applies it
+    // With an empty basket the cart page returns before it ever reads the code,
+    // so this used to land on "Your cart is empty", say nothing about the offer,
+    // and leave the code to appear by itself in some later basket. Keep it, but
+    // say that is what happened, and go where there is something to add.
+    if (!Object.keys(store.cart).length) {
+      toast(`${code} saved — it will be applied once your cart has something in it`);
+      location.hash = "#/shop";
+      return;
+    }
     location.hash = "#/cart";
   }));
 };
@@ -801,6 +829,9 @@ pages.cart = async () => {
           <h1 class="gate-title">Your cart is empty</h1>
           <p class="muted m-0">Nothing here yet. Anything you add is kept on this
             device, so you can come back to it.</p>
+          ${store.coupon ? `<p class="note m-0">Code
+            <span class="code">${esc(store.coupon)}</span> is waiting, and goes on
+            as soon as there is something to put it against.</p>` : ""}
           <div class="gate-acts">
             <a class="cta" href="#/shop">Browse products</a>
             <a class="cta cta-ghost" href="#/offers">See the offers</a>

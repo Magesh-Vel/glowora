@@ -117,8 +117,8 @@ def send(to: str, subject: str, body: str) -> bool:
         return False
 
 
-def _money(n) -> str:
-    """Match the site: INR with Indian digit grouping, e.g. INR 1,24,500."""
+def grouped(n) -> str:
+    """Indian digit grouping, without a currency mark: 124500 -> 1,24,500."""
     n = int(n or 0)
     s = str(abs(n))
     if len(s) > 3:                       # last three, then pairs, Indian style
@@ -130,7 +130,18 @@ def _money(n) -> str:
         if head:
             parts.insert(0, head)
         s = ",".join(parts + [tail])
-    return f"INR {'-' if n < 0 else ''}{s}"
+    return f"{'-' if n < 0 else ''}{s}"
+
+
+def _money(n) -> str:
+    """INR rather than the rupee sign, on purpose.
+
+    The site says Rs. with the sign, but these go out as plain text to mail
+    clients whose encoding we do not control, and a sign that arrives as a
+    question mark beside a figure is worse than three plain letters. Anything
+    shown in the browser uses the sign; see money() in static/app.js.
+    """
+    return f"INR {grouped(n)}"
 
 
 def _order_lines(order: dict) -> str:

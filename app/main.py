@@ -882,7 +882,10 @@ def find_offer(db, code, subtotal):
     if not o or not o.active:
         raise HTTPException(400, "This coupon code is not valid")
     if subtotal < o.min_total:
-        raise HTTPException(400, f"Spend at least INR {o.min_total} to use {o.code}")
+        # This one is read in the browser, beside figures the page writes with
+        # the rupee sign, so it uses the sign too rather than "INR 2000".
+        raise HTTPException(
+            400, f"Spend at least \u20b9{mail.grouped(o.min_total)} to use {o.code}")
     return o, subtotal * o.percent // 100
 
 
