@@ -1894,19 +1894,107 @@ async function adminOrders() {
   load();
 }
 
+const adminCustomerFilter = { q: "", sort: "recent" };
+
+// A customer who ordered once and cancelled counted zero on both figures,
+// reading exactly like one who never ordered. Say which it is.
+const orderCount = c => c.orders
+  ? `${c.orders}${c.cancelled ? ` <span class="small muted">(+${c.cancelled} cancelled)</span>` : ""}`
+  : c.cancelled
+    ? `0 <span class="small muted">(${plural(c.cancelled, "cancelled order")})</span>`
+    : `<span class="muted">None yet</span>`;
+
+const customerRow = c => `<tr>
+  <td data-label="Name">${esc(c.name || "—")}</td>
+  <td data-label="Email" class="small"><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></td>
+  <td data-label="Phone" class="small">${esc(c.phone || "—")}</td>
+  <td data-label="Orders">${orderCount(c)}</td>
+  <td data-label="Spent">${money(c.spent)}</td>
+  <td data-label="Joined" class="small">${fmtDate(c.created)}</td>
+  <td data-label="Orders list"><button class="btn-link small"
+    data-customer="${esc(c.name || c.email)}"
+    aria-label="See orders from ${esc(c.name || c.email)}">See orders &rarr;</button></td>
+</tr>`;
+
+// This used to fetch every customer at once and render them as one table.
 async function adminCustomers() {
-  const list = await api("/admin/customers");
+  const f = adminCustomerFilter;
   view.innerHTML = `<div class="with-side">${adminSide("Customers")}<section>
     <h1>Customers</h1>
-    ${list.length ? `<div class="scroll panel flush"><table>
-      <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Orders</th><th>Spent</th><th>Joined</th></tr></thead>
-      <tbody>${list.map(c => `<tr>
-        <td>${esc(c.name)}</td>
-        <td class="small">${esc(c.email)}</td>
-        <td class="small">${esc(c.phone || "—")}</td><td>${c.orders}</td>
-        <td>${money(c.spent)}</td><td class="small">${fmtDate(c.created)}</td></tr>`).join("")}
-      </tbody></table></div>` : `<p class="empty">No customers yet.</p>`}
+    <div class="row mb-14">
+      <input id="acQ" class="mw-240" value="${esc(f.q)}" placeholder="Name, email or phone"
+        aria-label="Search customers by name, email or phone number">
+      <select id="acSort" class="mw-200" aria-label="Order this list by">
+        ${[["recent", "Newest first"], ["spent", "Highest spend first"],
+           ["orders", "Most orders first"], ["name", "Name, A to Z"]].map(([v, t]) =>
+          `<option value="${v}" ${v === f.sort ? "selected" : ""}>${t}</option>`).join("")}</select>
+    </div>
+    <p class="small muted" id="acCount" role="status" aria-live="polite"></p>
+    <div id="acList"></div>
+    <p class="more-wrap"><button class="btn-ghost" id="acMore" hidden>Load more</button></p>
+    <p class="small muted mt-16">Orders and spend count orders that still stand.
+      Cancelled ones are noted beside the count but are not added in.</p>
   </section></div>`;
+
+  let seq = 0, shown = 0;
+  const PAGE = 25;
+  const list = $("#acList"), more = $("#acMore"), count = $("#acCount");
+
+  const load = async (append = false) => {
+    const mine = ++seq;
+    if (!append) shown = 0;
+    list.setAttribute("aria-busy", "true");
+    more.disabled = true;
+    const qs = new URLSearchParams({ limit: PAGE, offset: shown, sort: f.sort });
+    if (f.q) qs.set("q", f.q);
+    try {
+      const { items, total } = await api("/admin/customers?" + qs);
+      if (mine !== seq) return;        // a newer search has overtaken this one
+      shown += items.length;
+      const tbody = append && $("tbody", list);
+      if (tbody) tbody.insertAdjacentHTML("beforeend", items.map(customerRow).join(""));
+      else list.innerHTML = items.length
+        ? `<div class="scroll panel flush"><table class="orders">
+            <thead><tr><th scope="col">Name</th><th scope="col">Email</th>
+              <th scope="col">Phone</th><th scope="col">Orders</th>
+              <th scope="col">Spent</th><th scope="col">Joined</th>
+              <th scope="col"><span class="sr-only">Orders list</span></th></tr></thead>
+            <tbody>${items.map(customerRow).join("")}</tbody></table></div>`
+        : `<p class="empty">${f.q
+            ? "No customer matches that. Try part of a name, email or phone number."
+            : "No customers yet."}</p>`;
+      count.textContent = total ? `Showing ${shown} of ${plural(total, "customer")}` : "";
+      more.hidden = shown >= total;
+      more.textContent = `Load more (${total - shown} to go)`;
+    } catch (e) {
+      if (mine !== seq) return;
+      list.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+      count.textContent = "";
+      more.hidden = true;
+    } finally {
+      if (mine === seq) { list.removeAttribute("aria-busy"); more.disabled = false; }
+    }
+  };
+
+  let t;
+  $("#acQ").addEventListener("input", e => {
+    f.q = e.target.value;
+    clearTimeout(t); t = setTimeout(() => load(), 300);
+  });
+  $("#acSort").addEventListener("change", e => { f.sort = e.target.value; load(); });
+  more.addEventListener("click", () => load(true));
+
+  // The hash router splits on "/", so a query string in the link would arrive
+  // as part of the section name and land on the dashboard. The Orders page
+  // reads its own filter, so set that and go.
+  list.addEventListener("click", e => {
+    const b = e.target.closest("[data-customer]");
+    if (!b) return;
+    adminOrderFilter.q = b.dataset.customer;
+    adminOrderFilter.status = "";
+    location.hash = "#/admin/orders";
+  });
+  load();
 }
 
 async function adminAlerts() {

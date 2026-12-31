@@ -1053,19 +1053,50 @@ def report(days: int = 14, _=Depends(admin), db=Depends(get_db)):
             "points": [{"day": str(d), "sales": int(s or 0), "orders": c} for d, s, c in rows]}
 
 
+CUSTOMER_SORTS = {"recent", "spent", "orders", "name"}
+
+
 @app.get("/api/admin/customers")
-def customers(_=Depends(admin), db=Depends(get_db)):
-    rows = db.execute(
-        select(User.id, User.name, User.email, User.phone, User.created,
-               func.count(Order.id), func.coalesce(func.sum(Order.total), 0))
-        .outerjoin(Order, and_(Order.user_id == User.id,
-                               Order.status != CANCELLED))
-        .where(User.is_admin.is_(False))
-        .group_by(User.id).order_by(User.id.desc())
-    ).all()
-    return [{"id": i, "name": n, "email": e, "phone": p, "created": c,
-             "orders": oc, "spent": int(sp or 0)}
-            for i, n, e, p, c, oc, sp in rows]
+def customers(q: str = "", sort: str = "recent", limit: int = 25, offset: int = 0,
+              _=Depends(admin), db=Depends(get_db)):
+    """Customers with what they have ordered, a page at a time.
+
+    This used to return every customer in one response with no limit, which
+    the page rendered as one table. Paged and searched like the other two
+    admin lists.
+
+    Orders and spend count live orders only, so a customer who ordered once
+    and cancelled read the same as one who never ordered at all; the count of
+    cancelled orders comes back too, so the page can tell them apart.
+    """
+    if sort not in CUSTOMER_SORTS:
+        raise HTTPException(400, f"There is no {sort!r} order for this list")
+    live_orders = func.count(Order.id)
+    spent = func.coalesce(func.sum(Order.total), 0)
+    cancelled = (select(func.count(Order.id))
+                 .where(Order.user_id == User.id, Order.status == CANCELLED)
+                 .correlate(User).scalar_subquery())
+
+    s = (select(User.id, User.name, User.email, User.phone, User.created,
+                live_orders, spent, cancelled)
+         .outerjoin(Order, and_(Order.user_id == User.id,
+                                Order.status != CANCELLED))
+         .where(User.is_admin.is_(False)))
+    if q:
+        term = f"%{q.strip()}%"
+        s = s.where(or_(User.name.ilike(term), User.email.ilike(term),
+                        User.phone.ilike(term)))
+    total = db.scalar(select(func.count()).select_from(
+        s.with_only_columns(User.id).group_by(User.id).subquery()))
+    s = s.group_by(User.id).order_by({
+        "spent": spent.desc(), "orders": live_orders.desc(),
+        "name": User.name,
+    }.get(sort, User.id.desc()))
+    rows = db.execute(s.limit(max(1, min(limit, 100))).offset(max(0, offset))).all()
+    return {"items": [{"id": i, "name": n, "email": e, "phone": p, "created": c,
+                       "orders": oc, "spent": int(sp or 0), "cancelled": cx}
+                      for i, n, e, p, c, oc, sp, cx in rows],
+            "total": total}
 
 
 @app.get("/api/admin/products")
