@@ -314,7 +314,12 @@ img.hero-img,img.cat-img{display:block;width:100%;height:auto;object-fit:cover;
     text-align:left;flex:none}
   .orders td[data-label="Items"]{display:block;text-align:left;padding-top:8px}
   .orders td[data-label="Items"]::before{display:block;margin-bottom:2px}
+  /* a thumbnail and a name do not belong squeezed against the right edge */
+  .orders td[data-label="Product"]{display:block;text-align:left;padding-top:8px}
+  .orders td[data-label="Product"]::before{display:block;margin-bottom:4px}
+  .orders td[data-label="Actions"]{padding-top:8px}
 }
+.acts{display:inline-flex;gap:12px;align-items:center}
 table{width:100%;border-collapse:collapse;font-size:.92rem;background:var(--white)}
 th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
 th{font-size:.78rem;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);

@@ -2060,22 +2060,30 @@ async function adminProducts() {
       <select id="apCat" class="mw-200"><option value="">All categories</option>
         ${CATS.map(c => `<option ${c === cat ? "selected" : ""}>${c}</option>`).join("")}</select>
     </div>
-    ${list.length ? `<div class="scroll panel flush"><table>
-      <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock / Status</th><th></th></tr></thead>
+    ${list.length ? `<div class="scroll panel flush"><table class="orders">
+      <thead><tr><th scope="col">Product</th><th scope="col">Category</th>
+        <th scope="col">Price</th><th scope="col">Stock</th>
+        <th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>${list.map(p => `<tr>
-        <td><div class="row row-tight">
+        <td data-label="Product"><div class="row row-tight">
           <span class="thumb-cell">${thumb(p)}</span>
           <span>${esc(p.name)}</span></div></td>
-        <td>${esc(p.category)}</td><td>${money(p.price)}</td>
-        <td>${p.stock} /
+        <td data-label="Category">${esc(p.category)}</td>
+        <td data-label="Price">${money(p.price)}</td>
+        <td data-label="Stock">${p.stock} /
           <span class="pill ${!p.active ? "bad" : p.stock === 0 ? "bad" : lowStock(p) ? "warn" : "ok"}">
           ${!p.active ? "Hidden" : p.stock === 0 ? "Out of stock" : lowStock(p) ? "Low stock" : "Active"}</span></td>
-        <td><button class="btn-link small" data-edit="${p.id}">Edit</button>
-          ${p.active ? `<button class="btn-link small" data-hide="${p.id}">Hide</button>` : ""}</td>
+        <td data-label="Actions"><span class="acts"><button class="btn-link small" data-edit="${p.id}"
+            aria-label="Edit ${esc(p.name)}">Edit</button>
+          ${p.active
+            ? `<button class="btn-link small" data-hide="${p.id}"
+                 aria-label="Hide ${esc(p.name)} from the shop">Hide</button>`
+            : `<button class="btn-link small" data-show="${p.id}"
+                 aria-label="Put ${esc(p.name)} back in the shop">Show</button>`}</span></td>
       </tr>`).join("")}</tbody></table></div>` : `<p class="empty">No products matched.</p>`}
 
     <div class="panel mt-20" id="formPanel">
-      <h2 class="h-sm" id="formTitle">Add / Edit Product</h2>
+      <h2 class="h-sm" id="formTitle">Add a product</h2>
       <form id="prodForm">
         <div class="form-grid">
           <div><label for="fName">Product name</label><input id="fName" name="name" required maxlength="120"></div>
@@ -2084,15 +2092,18 @@ async function adminProducts() {
         </div>
         <label for="fDesc">Description</label><textarea id="fDesc" name="description" maxlength="2000"></textarea>
         <div class="form-grid">
-          <div><label for="fPrice">Price</label><input id="fPrice" name="price" type="number" min="1" required></div>
-          <div><label for="fStock">Stock quantity</label><input id="fStock" name="stock" type="number" min="0" required></div>
+          <div><label for="fPrice">Price</label>
+            <input id="fPrice" name="price" type="number" min="1" max="10000000" step="1" required></div>
+          <div><label for="fStock">Stock quantity</label>
+            <input id="fStock" name="stock" type="number" min="0" max="1000000" step="1" required></div>
           <div><label for="fLow">Alert me below</label>
             <input id="fLow" name="low_stock_at" type="number" min="0" max="10000" value="10" required>
             <span class="small muted">0 turns the alert off</span></div>
         </div>
         <label for="fFile">Product image upload</label>
-        <input id="fFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
-        <p class="small muted">JPG, PNG, WEBP or GIF, up to 2 MB.</p>
+        <input id="fFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"
+          aria-describedby="fFileHint">
+        <p class="small muted" id="fFileHint">JPG, PNG, WEBP or GIF, up to 2 MB.</p>
         <div id="preview" class="mw-150"></div>
         <input type="hidden" id="fImage" name="image">
         <div class="row mt-12">
@@ -2103,16 +2114,20 @@ async function adminProducts() {
     </div>
   </section></div>`;
 
-  let editing = null;
+  // Hide sets active false and the form has no control for it, so saving an
+  // edit with a hard-coded true quietly put a discontinued product back in the
+  // shop. An edit now carries the product's own state, and Show is the one
+  // control that changes it.
+  let editing = null, editingActive = true;
   const form = $("#prodForm");
   const setImage = src => {
     $("#fImage").value = src || "";
     $("#preview").innerHTML = src ? `<img src="${esc(src)}" alt="Preview" class="preview-img">` : "";
   };
   const reset = () => {
-    editing = null; form.reset(); setImage("");
+    editing = null; editingActive = true; form.reset(); setImage("");
     form.elements.low_stock_at.value = 10;
-    $("#formTitle").textContent = "Add / Edit Product";
+    $("#formTitle").textContent = "Add a product";
   };
 
   let t;
@@ -2128,7 +2143,7 @@ async function adminProducts() {
 
   $$("[data-edit]").forEach(b => b.addEventListener("click", () => {
     const p = list.find(x => x.id === +b.dataset.edit);
-    editing = p.id;
+    editing = p.id; editingActive = p.active;
     $("#formTitle").textContent = "Editing: " + p.name;
     form.elements.name.value = p.name;
     form.elements.category.value = p.category;
@@ -2140,8 +2155,25 @@ async function adminProducts() {
     $("#formPanel").scrollIntoView({ behavior: "smooth", block: "center" });
   }));
   $$("[data-hide]").forEach(b => b.addEventListener("click", async () => {
+    b.disabled = true;
     try { await api("/products/" + b.dataset.hide, "DELETE"); toast("Product hidden"); adminProducts(); }
-    catch (e) { toast(e.message); }
+    catch (e) { b.disabled = false; toast(e.message); }
+  }));
+  // There is no endpoint for this one, so it saves the product as it stands
+  // with active set: the same PUT an edit uses, nothing else touched.
+  $$("[data-show]").forEach(b => b.addEventListener("click", async () => {
+    const p = list.find(x => x.id === +b.dataset.show);
+    if (!p) return adminProducts();
+    b.disabled = true;
+    try {
+      await api("/products/" + p.id, "PUT", {
+        name: p.name, category: p.category, description: p.description || "",
+        price: p.price, stock: p.stock, low_stock_at: p.low_stock_at,
+        image: p.image || "", active: true,
+      });
+      toast(`${p.name} is back in the shop`);
+      adminProducts();
+    } catch (e) { b.disabled = false; toast(e.message); }
   }));
   $("#fFile").addEventListener("change", async e => {
     const file = e.target.files[0];
@@ -2161,7 +2193,7 @@ async function adminProducts() {
         description: fd.get("description") || "",
         price: +fd.get("price"), stock: +fd.get("stock"),
         low_stock_at: +fd.get("low_stock_at"),
-        image: fd.get("image") || "", active: true,
+        image: fd.get("image") || "", active: editing ? editingActive : true,
       };
       await api("/products" + (editing ? "/" + editing : ""), editing ? "PUT" : "POST", body);
       toast(editing ? "Product updated" : "Product added");
