@@ -980,42 +980,126 @@ pages.orders = async (id) => {
   </section></div>`;
 };
 
+// Drawn inline rather than fetched: one less request, no icon dependency, and
+// currentColor means they follow the button's own colour. aria-hidden on both,
+// because the button carries the label -- an icon announces nothing by itself.
+const EYE = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none"
+  stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+  stroke-linejoin="round" aria-hidden="true" focusable="false">
+  <path d="M1.8 12S5.4 5.8 12 5.8 22.2 12 22.2 12 18.6 18.2 12 18.2 1.8 12 1.8 12Z"/>
+  <circle cx="12" cy="12" r="3.1"/></svg>`;
+const EYE_OFF = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none"
+  stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+  stroke-linejoin="round" aria-hidden="true" focusable="false">
+  <path d="M9.8 6A9.9 9.9 0 0 1 12 5.8c6.6 0 10.2 6.2 10.2 6.2a17.6 17.6 0 0 1-3.3 3.9"/>
+  <path d="M6.3 7.5A17.4 17.4 0 0 0 1.8 12S5.4 18.2 12 18.2a10 10 0 0 0 4-.8"/>
+  <path d="M10 10a2.8 2.8 0 0 0 4 4"/><path d="M3.2 3.2l17.6 17.6"/></svg>`;
+
+// Two ways into the same account system, on one card. The forms are separate
+// so each carries only its own fields: Enter in either one submits that form
+// and nothing else, and a password manager is not handed a name box on a
+// login. #/login opens on Log in, #/login/register on Create account.
 pages.login = async (mode) => {
   if (loggedIn()) { location.hash = "#/account"; return; }
-  // One form either way, but arriving at #/login/register leads with the
-  // register button and the name field, so someone sent here to make an
-  // account is not left picking the right button out of two.
-  const reg = mode === "register";
-  view.innerHTML = `<h1>${reg ? "Create an account" : "Log in or register"}</h1>
-    <div class="panel form-narrow">
-      <form id="authForm">
-        <label for="aN">Name ${reg ? "" : `<span class="muted small">(register only)</span>`}</label>
-        <input id="aN" name="name" maxlength="80" autocomplete="name">
-        <label for="aE">Email</label>
-        <input id="aE" name="email" type="email" required autocomplete="email">
-        <label for="aP">Password</label>
-        <input id="aP" name="password" type="password" minlength="8" required
-               autocomplete="${reg ? "new-password" : "current-password"}">
-        <p class="small muted">At least 8 characters.</p>
-        <div class="row">
-          ${reg
-            ? `<button name="action" value="register">Create account</button>
-               <button class="btn-ghost" name="action" value="login">I already have one</button>`
-            : `<button name="action" value="login">Log in</button>
-               <button class="btn-ghost" name="action" value="register">Register</button>`}
-        </div>
-        <p class="small mt-12"><a href="#/forgot">Forgot your password?</a></p>
+  const startOn = mode === "register" ? "reg" : "login";
+
+  const pwField = (id, auto, hint) => `
+    <label for="${id}">Password</label>
+    <div class="pw">
+      <input id="${id}" name="password" type="password" minlength="8" required
+             autocomplete="${auto}">
+      <button type="button" class="pw-show" data-pw="${id}" aria-pressed="false"
+              aria-label="Show password" title="Show password">${EYE}</button>
+    </div>
+    ${hint ? `<p class="small muted m-0 mt-4">At least 8 characters.</p>` : ""}`;
+
+  view.innerHTML = `<section class="auth">
+    <div class="panel auth-card">
+      <h1 class="auth-title">Account</h1>
+
+      <div class="tabs" role="tablist" aria-label="Log in or create an account">
+        <button class="tab" role="tab" id="tabLogin" data-tab="login"
+                aria-controls="paneLogin" aria-selected="${startOn === "login"}"
+                tabindex="${startOn === "login" ? 0 : -1}">Log in</button>
+        <button class="tab" role="tab" id="tabReg" data-tab="reg"
+                aria-controls="paneReg" aria-selected="${startOn === "reg"}"
+                tabindex="${startOn === "reg" ? 0 : -1}">Create account</button>
+      </div>
+
+      <form id="paneLogin" class="auth-form" role="tabpanel" aria-labelledby="tabLogin"
+            ${startOn === "login" ? "" : "hidden"}>
+        <label for="lE">Email</label>
+        <input id="lE" name="email" type="email" required autocomplete="email">
+        ${pwField("lP", "current-password", false)}
+        <p class="small mt-12 m-0"><a href="#/forgot">Forgot your password?</a></p>
+        <button class="auth-go">Log in</button>
       </form>
-    </div>`;
-  $(reg ? "#aN" : "#aE").focus();
-  $("#authForm").addEventListener("submit", async e => {
+
+      <form id="paneReg" class="auth-form" role="tabpanel" aria-labelledby="tabReg"
+            ${startOn === "reg" ? "" : "hidden"}>
+        <label for="rN">Name</label>
+        <input id="rN" name="name" maxlength="80" required autocomplete="name">
+        <label for="rE">Email</label>
+        <input id="rE" name="email" type="email" required autocomplete="email">
+        ${pwField("rP", "new-password", true)}
+        <button class="auth-go">Create account</button>
+      </form>
+    </div>
+  </section>`;
+
+  const TABS = { login: { tab: $("#tabLogin"), pane: $("#paneLogin"), first: "#lE" },
+                 reg:   { tab: $("#tabReg"),   pane: $("#paneReg"),   first: "#rN" } };
+
+  // The URL follows the tab through replaceState, which does not fire
+  // hashchange: a re-render here would wipe whatever had been typed.
+  const show = (key, moveFocus) => {
+    for (const [k, t] of Object.entries(TABS)) {
+      const on = k === key;
+      t.tab.setAttribute("aria-selected", on);
+      t.tab.tabIndex = on ? 0 : -1;
+      t.pane.hidden = !on;
+    }
+    history.replaceState(null, "", key === "reg" ? "#/login/register" : "#/login");
+    if (moveFocus) { TABS[key].tab.focus(); $(TABS[key].first).focus(); }
+  };
+
+  const order = ["login", "reg"];
+  $$(".tab").forEach(b => {
+    b.addEventListener("click", () => show(b.dataset.tab, true));
+    b.addEventListener("keydown", e => {
+      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      show(order[(order.indexOf(b.dataset.tab) + step + order.length) % order.length], true);
+    });
+  });
+
+  $$(".pw-show").forEach(b => b.addEventListener("click", () => {
+    const input = $("#" + b.dataset.pw);
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    // a struck-through eye while the password is on screen, the plain one
+    // while it is hidden -- the icon shows the state, not the action
+    b.innerHTML = show ? EYE_OFF : EYE;
+    b.setAttribute("aria-pressed", show);
+    b.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    b.setAttribute("title", show ? "Hide password" : "Show password");
+    input.focus();
+  }));
+
+  // The endpoint answers "Wrong email or password" either way and hashes a
+  // dummy when there is no such account, so neither the wording nor the time
+  // taken says whether the address is registered. That is worth keeping: the
+  // message is shown exactly as it arrives.
+  const submit = (form, action, busy) => form.addEventListener("submit", async e => {
     e.preventDefault();
-    const fd = new FormData(e.target);
-    const action = e.submitter?.value || (reg ? "register" : "login");
-    $$(".err", e.target).forEach(n => n.remove());
+    $$(".err", form).forEach(n => n.remove());
+    const btn = $(".auth-go", form), label = btn.textContent;
+    btn.disabled = true; btn.textContent = busy;
     try {
+      const fd = new FormData(form);
       const body = { email: fd.get("email"), password: fd.get("password") };
-      if (action === "register") body.name = fd.get("name") || "Customer";
+      if (action === "register") body.name = (fd.get("name") || "").trim() || "Customer";
       const r = await api("/" + action, "POST", body);
       store.token = r.token; store.isAdmin = r.is_admin; store.name = r.name || "";
       await loadWishIds();
@@ -1023,10 +1107,14 @@ pages.login = async (mode) => {
       location.hash = r.is_admin ? "#/admin" : "#/";
     } catch (err) {
       const p = document.createElement("p");
-      p.className = "err"; p.textContent = err.message;
-      e.target.prepend(p);
-    }
+      p.className = "err"; p.setAttribute("role", "alert");
+      p.textContent = err.message;
+      form.prepend(p);
+      $(action === "register" ? "#rE" : "#lE").focus();
+    } finally { btn.disabled = false; btn.textContent = label; }
   });
+  submit($("#paneLogin"), "login", "Logging in\u2026");
+  submit($("#paneReg"), "register", "Creating\u2026");
 };
 
 pages.forgot = async () => {

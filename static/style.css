@@ -23,6 +23,10 @@ img{max-width:100%;display:block}
 a{color:var(--plum);text-decoration:none}
 a:hover{text-decoration:underline}
 :focus-visible{outline:2px solid var(--plum);outline-offset:2px}
+/* #view carries tabindex="-1" so the skip link can send focus to it. That is
+   a landmark taking focus, not a control being operated, and ringing the
+   whole content area said otherwise. Links, buttons and fields keep theirs. */
+#view:focus,#view:focus-visible{outline:none}
 .skip{position:absolute;left:-9999px}
 .skip:focus{left:8px;top:8px;background:var(--white);padding:8px 12px;z-index:50;border-radius:8px}
 
@@ -332,6 +336,37 @@ tfoot td{border-top:2px solid var(--line)}
    .cta-ghost follows .cta in the file deliberately -- the two carry the same
    specificity, so order is what lets the outline version win. */
 .gate{display:grid;place-items:center;min-height:min(58vh,480px);padding:16px 0}
+
+/* ---------- log in / create account ---------- */
+.auth{display:grid;place-items:center;min-height:min(62vh,560px);padding:16px 0}
+.auth-card{width:100%;max-width:440px;padding:24px}
+.auth-title{margin:0 0 16px;font-size:1.4rem}
+
+/* two panels, one card. The selected tab is joined to the form below it by
+   leaving its underline out of the rail that runs beneath both. */
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:18px}
+.tab{flex:1;background:none;border:0;border-bottom:2px solid transparent;
+  border-radius:0;margin-bottom:-1px;padding:10px 8px;color:var(--muted);
+  font-weight:500;cursor:pointer}
+.tab:hover{background:var(--blush);color:var(--plum)}
+.tab[aria-selected="true"]{color:var(--plum);border-bottom-color:var(--plum)}
+
+.auth-form{display:block}
+.auth-form .auth-go{width:100%;margin-top:16px}
+.auth-form label:first-child{margin-top:0}
+
+/* the field and its Show button read as one control, as the price fields do */
+.pw{display:flex;align-items:center;background:var(--white);
+  border:1px solid var(--line);border-radius:9px}
+.pw:focus-within{outline:2px solid var(--plum);outline-offset:2px}
+.pw input{border:0;background:none;min-width:0}
+.pw input:focus-visible{outline:none}
+.pw-show{flex:0 0 auto;background:none;border:0;border-left:1px solid var(--line);
+  border-radius:0;color:var(--muted);padding:0 12px;align-self:stretch;
+  display:grid;place-items:center;cursor:pointer}
+.pw-show:hover{background:var(--blush);border-color:var(--line);color:var(--plum)}
+.pw-show[aria-pressed="true"]{color:var(--plum)}
+.pw-show svg{display:block}
 .gate-card{max-width:460px;width:100%;padding:28px 24px;text-align:center;
   display:flex;flex-direction:column;align-items:center;gap:14px}
 .gate-title{margin:0}
