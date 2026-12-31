@@ -2003,8 +2003,23 @@ pages.help = async (section) => {
 function adminGuard() {
   if (!loggedIn()) { needLogin("Admin"); return false; }
   if (!store.isAdmin) {
-    view.innerHTML = `<h1>Admin</h1><p class="err">This account is not an admin.</p>
-      <p class="small muted">Run <code>python seed.py your@email.com</code> to grant access, then log in again.</p>`;
+    // This told the reader to run `python seed.py your@email.com`, which is a
+    // command for whoever runs the server, on a page any signed-in customer can
+    // reach by typing #/admin. It also had nothing to click. The instruction
+    // lives in the README, where the person who can act on it will look; this
+    // page now reads like the rest of the site and offers a way out.
+    view.innerHTML = `<section class="gate">
+      <div class="panel gate-card">
+        <h1 class="gate-title">Admin</h1>
+        <p class="muted m-0">You are signed in, but this is not a staff account,
+          so there is nothing here for it.</p>
+        <div class="gate-acts">
+          <a class="cta" href="#/">Back to the shop</a>
+          <button class="cta cta-ghost" data-logout="#/login">Sign in as staff</button>
+        </div>
+        <p class="small muted m-0">Signing in as staff logs this account out first.</p>
+      </div>
+    </section>`;
     return false;
   }
   return true;
@@ -2976,8 +2991,8 @@ function needLogin(what) {
         ${staff ? "" : `<a class="cta cta-ghost" href="#/login/register">Create an account</a>`}
       </div>
       ${staff ? "" : `<p class="small muted m-0">One account keeps your orders, your
-        wishlist and your saved addresses together.</p>`}
-      <p class="small muted m-0">Whatever is in your cart stays on this device either way.</p>
+        wishlist and your saved addresses together.</p>
+      <p class="small muted m-0">Whatever is in your cart stays on this device either way.</p>`}
     </div>
   </section>`;
 }
@@ -3040,9 +3055,14 @@ document.addEventListener("click", e => {
   }
   const wish = e.target.closest("[data-wish]");
   if (wish) { toggleWish(+wish.dataset.wish, wish); return; }
-  if (e.target.closest("[data-logout]")) {
+  const out = e.target.closest("[data-logout]");
+  if (out) {
     store.clear(); wishIds = new Set(); refreshBadges();
-    toast("Logged out"); location.hash = "#/";
+    toast("Logged out");
+    // A bare data-logout still means the shop front. The admin gate asks for
+    // the log-in page instead, because that is where the reader was going and
+    // pages.login sends anyone already signed in to their account.
+    location.hash = out.dataset.logout || "#/";
   }
 });
 $("#burger").addEventListener("click", () => {
