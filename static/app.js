@@ -298,8 +298,6 @@ const catImage = c => {
     : `<span class="ph cat-img" aria-hidden="true"
         ><span class="ph-label">${esc(c)}<br><span class="ph-sub">image to come</span></span></span>`;
 };
-const countLine = n => n == null ? "" : `${n} product${n === 1 ? "" : "s"}`;
-
 function accountSide(active) {
   const items = [["#/account", "Profile"], ["#/orders", "My Orders"],
                  ["#/wishlist", "Wishlist"], ["#/addresses", "Addresses"]];
@@ -428,23 +426,39 @@ pages[""] = async () => {
 };
 
 pages.categories = async () => {
-  // one small call per category, read for its total, so the count stays right
-  // however many products there are rather than however many one page returns
-  const counts = await Promise.all(CATS.map(c =>
-    api(`/products?limit=1&category=${encodeURIComponent(c)}`)
-      .then(r => r.total).catch(() => null)));
+  // The tiles do not depend on the counts, so they go up first and the numbers
+  // drop in underneath. Awaiting all four held the whole page -- pictures and
+  // all -- behind the slowest of them, with nothing on screen but "Loading".
+  // The count line is written out empty so that filling it moves nothing.
   view.innerHTML = `<p class="crumb"><a href="#/">Home</a> / Categories</p>
     <h1>Categories</h1>
     <p class="muted">Four ranges, built around what a daily routine actually needs.</p>
-    <div class="grid grid-cats mt-20">
-      ${CATS.map((c, i) => `<a class="cat-card" href="#/shop/${encodeURIComponent(c)}">
+    <ul class="grid grid-cats mt-20">
+      ${CATS.map(c => `<li><a class="cat-card" href="#/shop/${encodeURIComponent(c)}">
         ${catImage(c)}
         <span class="cat-body">
-          <span class="cat-name">${esc(c)}</span>
+          <h2 class="cat-name">${esc(c)}</h2>
           <span class="small muted">${esc(CAT_BLURB[c] || "")}</span>
-          <span class="small cat-count">${countLine(counts[i])}</span>
-        </span></a>`).join("")}
-    </div>`;
+          <span class="small cat-count"></span>
+        </span></a></li>`).join("")}
+    </ul>
+    <p class="mt-18"><a href="#/shop">Browse all products &rarr;</a></p>`;
+
+  // One small call per category, read for its total, so the count stays right
+  // however many products there are rather than however many one page returns.
+  const slots = $$(".cat-count");
+  await Promise.all(CATS.map((c, i) => api(`/products?limit=1&category=${encodeURIComponent(c)}`)
+    .then(({ total }) => {
+      if (typeof total !== "number" || !slots[i]) return;
+      // An empty range is a fact worth saying, and it should not be dressed up
+      // in the colour the page uses for a number worth clicking.
+      slots[i].className = total ? "small cat-count" : "small muted";
+      slots[i].textContent = total ? plural(total, "product") : "No products yet";
+    })
+    // One count that will not load should not take its tile -- or the three
+    // beside it -- down with it. The link still works, so the line stays empty
+    // rather than carrying an error nobody can act on.
+    .catch(() => {})));
 };
 
 pages.offers = async () => {
@@ -669,8 +683,13 @@ pages.shop = async (cat, query) => {
       $("#count").textContent = total
         ? `Showing ${shown} of ${plural(total, "product")}`
         : "No products match these filters";
+      // Arriving from a category tile is not filtering, so blaming the filters
+      // named something the visitor never touched. Sort is left out of the
+      // test: it reorders an empty list, it does not empty it.
+      const onlyCat = f.category && !f.min_price && !f.max_price && !f.availability;
       if (!total) { list.innerHTML = `<p class="empty">${f.q
           ? `Nothing matched &ldquo;${esc(f.q)}&rdquo;.`
+          : onlyCat ? `There is nothing in ${esc(f.category)} just now.`
           : "Nothing matched these filters."}
         <br><button class="cta mt-18" id="showAll">View all products</button></p>`;
         // optional: this runs inside load()'s try, so a miss here would be

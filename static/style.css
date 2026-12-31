@@ -143,7 +143,8 @@ img.hero-img,img.cat-img{display:block;width:100%;height:auto;object-fit:cover;
 /* four across on a desktop, two on a phone, as asked -- not auto-fill, which
    would put three in the middle sizes and break the rhythm */
 .grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
-.grid-cats{grid-template-columns:repeat(4,minmax(0,1fr))}
+/* a list of four, so the markers and the list indent come off */
+.grid-cats{grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;padding-left:0}
 
 /* home: a compact tile. Categories: a larger card with a line and a count. */
 .cat-tile,.cat-card{display:flex;flex-direction:column;gap:10px;color:var(--ink);
@@ -153,10 +154,14 @@ img.hero-img,img.cat-img{display:block;width:100%;height:auto;object-fit:cover;
   transform:translateY(-2px)}
 .cat-tile .cat-img{aspect-ratio:16/10}
 .cat-card .cat-img{aspect-ratio:4/3}
-.cat-name{font-weight:600}
+/* a heading on the categories page, for anyone moving by headings, but
+   sized as the card wants rather than as an h2 elsewhere would be */
+.cat-name{font-weight:600;font-size:1rem;margin:0}
 .cat-tile .cat-name{text-align:center}
 .cat-body{display:flex;flex-direction:column;gap:4px}
-.cat-count{color:var(--plum);font-weight:600}
+/* min-height holds the line open while the count is still on its way, so
+   four tiles do not jump the moment the numbers land */
+.cat-count{color:var(--plum);font-weight:600;min-height:1.4em}
 .product{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);
   overflow:hidden;display:flex;flex-direction:column;transition:box-shadow .15s,transform .15s}
 .product:hover{box-shadow:var(--shadow);transform:translateY(-2px)}
@@ -557,6 +562,13 @@ tfoot td{border-top:2px solid var(--line)}
   .search input{width:100%;min-height:var(--tap)}
   main{padding-block:20px}
   .grid-cats{grid-template-columns:minmax(0,1fr)}
+  /* Four upright cards, one per row, put the last category about three
+     screens down. On their side all four fit inside one, and the blurb
+     keeps a readable measure, which two cramped columns would not give
+     it. Only .cat-card: the home tiles stay upright. */
+  .cat-card{display:grid;grid-template-columns:104px minmax(0,1fr);
+    gap:12px;align-items:center}
+  .cat-card .cat-img{aspect-ratio:1}
   .line{grid-template-columns:60px 1fr;row-gap:8px}
   /* two product cards still fit a 360px screen once the gap and the card
      padding come in a little */
