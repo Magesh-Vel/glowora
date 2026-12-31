@@ -206,6 +206,16 @@ img.hero-img,img.cat-img{display:block;width:100%;height:auto;object-fit:cover;
 .shop-head{display:flex;justify-content:space-between;align-items:center;
   gap:12px;flex-wrap:wrap;margin-bottom:14px}
 
+/* On a wide screen the filter panel is just a panel: the disclosure is held
+   open and its summary hidden, so the h2 above it is the only heading. The
+   narrow-screen half of this lives in the 900px block further down. */
+.filter-summary{display:none}
+/* While a search is in flight the old results stay put and fade, rather than
+   being replaced by a blank space that pushes the page about. */
+#list[aria-busy="true"]{opacity:.55;transition:opacity .15s}
+.more-wrap{display:flex;justify-content:center;margin:22px 0 4px}
+.more-wrap button{min-width:220px}
+
 /* a currency sign sitting inside the field's border rather than beside it, so
    the pair reads as one control. The ring moves to the wrapper to match. */
 .affixed{display:flex;align-items:center;background:var(--white);
@@ -478,6 +488,18 @@ tfoot td{border-top:2px solid var(--line)}
      and pushes the whole page sideways instead of letting .scroll scroll */
   .shop,.detail,.checkout,.with-side{grid-template-columns:minmax(0,1fr)}
   .filters,.summary,.side{position:static}
+  /* The filters stack above the products here, so left open they would be a
+     screenful of controls before the first thing for sale. Collapse them
+     behind one tappable row and let the summary be the heading. */
+  .filters h2{display:none}
+  .filter-summary{display:flex;align-items:center;justify-content:space-between;
+    gap:8px;min-height:var(--tap);cursor:pointer;font-weight:600}
+  /* a little air between the summary row and the first control under it */
+  .filter-body{padding-top:2px}
+  .filter-summary::after{content:"";width:9px;height:9px;flex:none;
+    border-right:2px solid currentColor;border-bottom:2px solid currentColor;
+    transform:translateY(-3px) rotate(45deg);transition:transform .15s}
+  .filter-box[open] .filter-summary::after{transform:translateY(1px) rotate(225deg)}
   .side{flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:6px}
   .side a,.side .side-btn{white-space:nowrap}
   .side .side-btn{width:auto}

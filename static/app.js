@@ -460,6 +460,9 @@ pages.shop = async (cat) => {
     <div class="shop">
       <aside class="filters panel">
         <h2>Filters</h2>
+        <details class="filter-box" id="filterBox"${WIDE.matches ? " open" : ""}>
+          <summary class="filter-summary">Filters</summary>
+          <div class="filter-body">
         <details open><summary>Category</summary>
           <label for="fCat" class="small">Choose a category</label>
           <select id="fCat"><option value="">All categories</option>
@@ -487,12 +490,14 @@ pages.shop = async (cat) => {
             <option value="out" ${f.availability === "out" ? "selected" : ""}>Out of stock</option>
           </select></details>
         <p class="mt-14"><button class="btn-ghost btn-sm" id="fClear">Clear filters</button></p>
+          </div>
+        </details>
       </aside>
       <section>
         <h1>${f.category || "All Products"}</h1>
         <div id="chips"></div>
         <div class="list-head">
-          <p class="muted small m-0" id="count">Loading…</p>
+          <p class="muted small m-0" id="count" role="status" aria-live="polite">Loading…</p>
           <div class="sort-by">
             <label for="fSort" class="small m-0">Sort by</label>
             <select id="fSort">
@@ -504,6 +509,7 @@ pages.shop = async (cat) => {
           </div>
         </div>
         <div id="list"></div>
+        <p class="more-wrap"><button class="btn-ghost" id="more" hidden>Load more</button></p>
       </section>
     </div>`;
 
@@ -544,21 +550,72 @@ pages.shop = async (cat) => {
     if (all) all.addEventListener("click", () => { clearQueryBox(); $("#fClear").click(); });
   };
 
-  const load = async () => {
-    paintChips();
-    const qs = new URLSearchParams({ limit: 100 });
+  // Typing 1500 into the price box used to fire four searches, one per key,
+  // and whichever answered last won: the slowest request could land after the
+  // newest and repaint the grid with results for "15". Every load now takes a
+  // number and only the newest one is allowed to paint. The cart guards its
+  // coupon check the same way.
+  let loadSeq = 0, shown = 0;
+  // The server will return up to 100 at once. Asking for fewer keeps the first
+  // screen quick and gives "Load more" something to do; before this the page
+  // asked for 100 and simply had no way to show a 101st product.
+  const PAGE = 24;
+
+  const load = async (append = false) => {
+    const seq = ++loadSeq;
+    const list = $("#list"), more = $("#more");
+    if (!append) { shown = 0; paintChips(); }
+
+    // Both ends of the range are free text, so they can be set to a span that
+    // cannot hold anything. Say which way round it is rather than returning a
+    // blank grid and letting the reader work it out.
+    const lo = Number(f.min_price), hi = Number(f.max_price);
+    if (f.min_price && f.max_price && lo > hi) {
+      list.innerHTML = `<p class="empty">The lowest price is above the highest
+        (${money(lo)} to ${money(hi)}). Lower the minimum or raise the maximum.</p>`;
+      $("#count").textContent = "Nothing to show";
+      more.hidden = true;
+      return;
+    }
+
+    list.setAttribute("aria-busy", "true");
+    more.disabled = true;
+    const qs = new URLSearchParams({ limit: PAGE, offset: shown });
     for (const k of ["q", "category", "sort", "availability"]) if (f[k]) qs.set(k, f[k]);
     for (const k of ["min_price", "max_price"]) if (f[k]) qs.set(k, f[k]);
     try {
       const { items, total } = await api("/products?" + qs);
-      $("#count").textContent = `Showing ${items.length} of ${total} product${total === 1 ? "" : "s"}`;
-      $("#list").innerHTML = productGrid(items);
-    } catch (e) { $("#list").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+      if (seq !== loadSeq) return;          // a newer load has overtaken this one
+      shown += items.length;
+      const grid = $(".grid", list);
+      if (append && grid) grid.insertAdjacentHTML("beforeend", items.map(productCard).join(""));
+      else list.innerHTML = productGrid(items);
+      $("#count").textContent = total
+        ? `Showing ${shown} of ${plural(total, "product")}`
+        : "No products match these filters";
+      more.hidden = shown >= total;
+      more.textContent = `Load more (${total - shown} to go)`;
+    } catch (e) {
+      if (seq !== loadSeq) return;
+      list.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+      more.hidden = true;
+    } finally {
+      if (seq === loadSeq) { list.removeAttribute("aria-busy"); more.disabled = false; }
+    }
   };
-  const bind = (sel, key, ev = "change") =>
-    $(sel).addEventListener(ev, e => { f[key] = e.target.value; load(); });
+
+  // A number box fires on every keystroke, so the price fields wait until the
+  // typing stops. The dropdowns are a single deliberate choice and do not.
+  const later = (fn, ms = 350) => {
+    let t;
+    return () => { clearTimeout(t); t = setTimeout(fn, ms); };
+  };
+  const soon = later(() => load());
+  const bind = (sel, key, ev = "change", run = () => load()) =>
+    $(sel).addEventListener(ev, e => { f[key] = e.target.value; run(); });
   bind("#fCat", "category"); bind("#fSort", "sort"); bind("#fAvail", "availability");
-  bind("#fMin", "min_price", "input"); bind("#fMax", "max_price", "input");
+  bind("#fMin", "min_price", "input", soon); bind("#fMax", "max_price", "input", soon);
+  $("#more").addEventListener("click", () => load(true));
   $("#fClear").addEventListener("click", () => {
     Object.assign(f, { q: "", category: "", sort: "", min_price: "", max_price: "", availability: "" });
     clearQueryBox();
@@ -568,6 +625,15 @@ pages.shop = async (cat) => {
   await load();
 };
 const shopFilters = { q: "", category: "", sort: "", min_price: "", max_price: "", availability: "" };
+// Above 900px the filter panel is always open and its disclosure arrow hidden;
+// below, it collapses, so a narrow screen does not open on a column of filters
+// with the first product somewhere under the fold. One listener for the life of
+// the page: binding it per render would stack a new one on every redraw.
+const WIDE = window.matchMedia("(min-width:901px)");
+WIDE.addEventListener("change", e => {
+  const box = $("#filterBox");
+  if (box) box.open = e.matches;
+});
 
 pages.product = async (id) => {
   const p = await api("/products/" + id);
