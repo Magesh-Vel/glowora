@@ -240,6 +240,23 @@ input[readonly]{background:var(--blush);border-style:dashed;cursor:default}
 .pay .pay-note{margin:0;padding:10px 12px;border-radius:9px;color:var(--ink);font-size:.92rem;
   border:1px solid var(--plum);background:var(--blush)}
 
+/* the figure being agreed to, restated beside the button that agrees to it */
+.pay-total{display:flex;justify-content:space-between;align-items:baseline;
+  gap:12px;margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line);
+  font-size:1.05rem}
+.pay-total strong{font-size:1.2rem}
+
+/* a fieldset is here only to switch the form off for a signed-out visitor, so
+   it carries none of the browser's own frame */
+#orderForm fieldset{border:0;padding:0;margin:0;min-width:0}
+#orderForm fieldset:disabled{opacity:.55}
+
+/* a quantity at its ceiling, or a line that cannot grow, says so rather than
+   leaving a button that looks pressable and does nothing */
+.qty button:disabled{opacity:.4;cursor:not-allowed;background:var(--white)}
+.line [data-cap]:empty{display:none}
+.line [data-cap]{margin:2px 0}
+
 /* ---------- account / admin shell ---------- */
 .with-side{display:grid;grid-template-columns:210px 1fr;gap:24px;align-items:start}
 /* The account pages hold narrow forms, which left a wide empty margin on the
@@ -352,8 +369,11 @@ tfoot td{border-top:2px solid var(--line)}
 .tab[aria-selected="true"]{color:var(--plum);border-bottom-color:var(--plum)}
 
 .auth-form{display:block}
-.auth-form .auth-go{width:100%;margin-top:16px}
 .auth-form label:first-child{margin-top:0}
+/* the button that completes a form: full width, so it reads as the end of it.
+   Used by both auth panes and by Place Order, which is why it is not nested
+   under .auth-form. */
+.auth-go{width:100%;margin-top:16px}
 
 /* the field and its Show button read as one control, as the price fields do */
 .pw{display:flex;align-items:center;background:var(--white);

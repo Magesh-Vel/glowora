@@ -651,20 +651,57 @@ function bindReviews(p) {
   });
 }
 
+// Cart and checkout share a page, which means the delivery form is sitting
+// there, half filled in, while the basket is still being adjusted. Changing a
+// quantity used to call route(): the page was rebuilt from scratch, so a typed
+// address, a typed phone number and an applied coupon all went with it. Every
+// quantity change is applied in place now, and nothing outside the line that
+// changed is touched.
 pages.cart = async () => {
-  const cart = store.cart, ids = Object.keys(cart).map(Number);
+  const ids = Object.keys(store.cart).map(Number);
   if (!ids.length) {
-    view.innerHTML = `<h1>Cart</h1>
-      <p class="empty">Your cart is empty.<br><br><a class="cta" href="#/shop">Browse products</a></p>`;
+    view.innerHTML = `<p class="crumb"><a href="#/">Home</a> / Cart</p>
+      <section class="gate">
+        <div class="panel gate-card">
+          <h1 class="gate-title">Your cart is empty</h1>
+          <p class="muted m-0">Nothing here yet. Anything you add is kept on this
+            device, so you can come back to it.</p>
+          <div class="gate-acts">
+            <a class="cta" href="#/shop">Browse products</a>
+            <a class="cta cta-ghost" href="#/offers">See the offers</a>
+          </div>
+        </div>
+      </section>`;
     return;
   }
   const { items: all } = await api("/products?limit=100");
   const lines = ids.map(id => all.find(p => p.id === id)).filter(Boolean);
-  // drop anything that vanished from the catalogue
   ids.filter(id => !lines.some(p => p.id === id)).forEach(id => setQty(id, 0));
+  if (!lines.length) return route();        // the whole basket had gone stale
 
-  const subtotal = lines.reduce((s, p) => s + p.price * cart[p.id], 0);
   const addresses = loggedIn() ? await api("/addresses").catch(() => []) : [];
+  const inCart = p => store.cart[p.id] || 0;
+  // 20 is the old per-line ceiling; stock is the real one, and the server
+  // enforces it at checkout either way
+  const ceiling = p => Math.max(1, Math.min(20, p.stock));
+  const lineRow = p => `<div class="line" data-line="${p.id}">
+    ${thumb(p)}
+    <div>
+      <a href="#/product/${p.id}"><strong>${esc(p.name)}</strong></a>
+      <div class="small muted">${money(p.price)} each</div>
+      <div class="small ${stockClass(p.stock)}" data-cap="${p.id}"></div>
+      <button class="btn-link small" data-remove="${p.id}">Remove</button>
+    </div>
+    <div class="text-right">
+      <span class="qty">
+        <button type="button" data-dec="${p.id}" aria-label="One fewer ${esc(p.name)}">&minus;</button>
+        <input value="${inCart(p)}" data-qty="${p.id}" type="number" min="1"
+               max="${ceiling(p)}" inputmode="numeric"
+               aria-label="Quantity of ${esc(p.name)}">
+        <button type="button" data-inc="${p.id}" aria-label="One more ${esc(p.name)}">+</button>
+      </span>
+      <div class="mt-6"><strong data-total="${p.id}"></strong></div>
+    </div></div>`;
 
   view.innerHTML = `
     <p class="crumb"><a href="#/">Home</a> / Cart</p>
@@ -672,78 +709,90 @@ pages.cart = async () => {
     <div class="checkout">
       <div>
         <section class="panel">
-          <h2 class="muted eyebrow">Cart items</h2>
-          ${lines.map(p => `<div class="line">
-            ${thumb(p)}
-            <div>
-              <a href="#/product/${p.id}"><strong>${esc(p.name)}</strong></a>
-              <div class="small muted">${money(p.price)} each</div>
-              <button class="btn-link small" data-remove="${p.id}">Remove</button>
-            </div>
-            <div class="text-right">
-              <span class="qty">
-                <button data-dec="${p.id}" aria-label="Decrease">&minus;</button>
-                <input value="${cart[p.id]}" data-qty="${p.id}" type="number" min="1" max="20" aria-label="Quantity of ${esc(p.name)}">
-                <button data-inc="${p.id}" aria-label="Increase">+</button>
-              </span>
-              <div class="mt-6"><strong>${money(p.price * cart[p.id])}</strong></div>
-            </div></div>`).join("")}
+          <h2 class="muted eyebrow">Cart items <span class="muted" id="lineCount"></span></h2>
+          ${lines.map(lineRow).join("")}
         </section>
 
         <section class="panel mt-18">
           <h2 class="muted eyebrow">Delivery details</h2>
-          ${!loggedIn() ? `<p class="note">You need an account to place an order.
-            <a href="#/login">Log in or register</a>.</p>` : ""}
+          ${loggedIn() ? "" : `<p class="note">An order needs an account.
+            <a href="#/login">Log in</a> or
+            <a href="#/login/register">create one</a> — your cart is kept.</p>`}
           ${addresses.length ? `<label for="addrPick">Use a saved address</label>
             <select id="addrPick"><option value="">Enter a new address</option>
               ${addresses.map(a => `<option value="${a.id}">${esc(a.label)} — ${esc(a.name)}, ${esc(a.line)}</option>`).join("")}
             </select>` : ""}
-          <form id="orderForm" novalidate>
-            <div class="form-grid">
-              <div><label for="oName">Customer name</label>
-                <input id="oName" name="name" value="${esc(store.name)}" maxlength="80" required
-                       autocomplete="name"></div>
-              <div><label for="oPhone">Phone</label>
-                <input id="oPhone" name="phone" inputmode="numeric" pattern="[6-9][0-9]{9}"
-                       maxlength="10" required autocomplete="tel"
-                       title="10 digits, starting with 6, 7, 8 or 9">
-                <p class="small muted">10 digits, starting with 6, 7, 8 or 9.</p></div>
-            </div>
-            <label for="oAddr">Delivery address</label>
-            <textarea id="oAddr" name="address" minlength="5" maxlength="300" required
-                      autocomplete="street-address"></textarea>
-            <div class="pay">
-              <p class="pay-note"><strong>Cash on Delivery</strong><br>
-                <span class="small muted">Pay the courier when it arrives. This is the only payment method.</span></p>
-            </div>
-            <button id="placeBtn" ${loggedIn() ? "" : "disabled"}>Place Order</button>
+          <form id="orderForm">
+            <fieldset ${loggedIn() ? "" : "disabled"}>
+              <div class="form-grid">
+                <div><label for="oName">Customer name</label>
+                  <input id="oName" name="name" value="${esc(store.name)}" maxlength="80"
+                         required autocomplete="name"></div>
+                <div><label for="oPhone">Phone</label>
+                  <input id="oPhone" name="phone" inputmode="numeric" pattern="[6-9][0-9]{9}"
+                         maxlength="10" required autocomplete="tel"
+                         title="10 digits, starting with 6, 7, 8 or 9">
+                  <p class="small muted m-0 mt-4">10 digits, starting with 6, 7, 8 or 9.</p></div>
+              </div>
+              <label for="oAddr">Delivery address</label>
+              <textarea id="oAddr" name="address" minlength="5" maxlength="300" required
+                        autocomplete="street-address"></textarea>
+              <div class="pay">
+                <p class="pay-note"><strong>Cash on Delivery</strong><br>
+                  <span class="small muted">Pay the courier when it arrives. This is the
+                    only payment method.</span></p>
+              </div>
+              <!-- the summary is a column away on a wide screen and a long scroll
+                   above on a narrow one, so the figure being agreed to is repeated
+                   at the point of agreeing to it -->
+              <p class="pay-total">Total to pay <strong id="sTotal2"></strong></p>
+              <button id="placeBtn" class="auth-go">Place Order</button>
+            </fieldset>
           </form>
         </section>
       </div>
 
       <aside class="panel summary">
         <h2 class="muted eyebrow">Order summary</h2>
+        <label for="coupon" class="small">Coupon code</label>
         <div class="row mb-10">
-          <input id="coupon" placeholder="Coupon code" class="flex-1" maxlength="20">
-          <button class="btn-ghost btn-sm" id="applyBtn">Apply</button>
+          <input id="coupon" class="flex-1" maxlength="20" autocomplete="off"
+                 placeholder="e.g. GLOW10">
+          <button type="button" class="btn-ghost btn-sm" id="applyBtn">Apply</button>
         </div>
-        <div id="couponMsg" class="small"></div>
-        <div class="sum-row"><span>Subtotal</span><span id="sSub">${money(subtotal)}</span></div>
-        <div class="sum-row"><span>Discount</span><span id="sDisc">${money(0)}</span></div>
+        <div id="couponMsg" class="small" role="status"></div>
+        <div class="sum-row"><span>Subtotal</span><span id="sSub"></span></div>
+        <div class="sum-row"><span>Discount</span><span id="sDisc"></span></div>
         <div class="sum-row"><span>Delivery</span><span id="sDel"></span></div>
         <div class="sum-total"><span>Total</span><span id="sTotal"></span></div>
         <p class="small mt-10" id="freeNote" aria-live="polite"></p>
       </aside>
     </div>`;
 
-  let discount = 0, code = "";
+  let discount = 0, code = "", subtotal = 0, checkSeq = 0;
+
   const paint = () => {
-    const payable = subtotal - discount;
+    subtotal = lines.reduce((t, p) => t + p.price * inCart(p), 0);
+    const payable = Math.max(0, subtotal - discount);
     const delivery = payable >= FREE_DELIVERY_OVER ? 0 : DELIVERY_FEE;
+    const n = lines.reduce((t, p) => t + inCart(p), 0);
+    $("#lineCount").textContent = `(${plural(n, "item")})`;
+    for (const p of lines) {
+      $(`[data-total="${p.id}"]`).textContent = money(p.price * inCart(p));
+      const cap = $(`[data-cap="${p.id}"]`);
+      // a sold-out line will be refused at checkout, so it says so here
+      cap.textContent = p.stock === 0 ? "Out of stock \u2014 remove this to order"
+        : inCart(p) >= ceiling(p)
+          ? (p.stock <= 20 ? `Only ${p.stock} in stock` : "Limit 20 per order")
+          : (p.stock < 10 ? stockText(p.stock) : "");
+      $(`[data-inc="${p.id}"]`).disabled = inCart(p) >= ceiling(p);
+      $(`[data-dec="${p.id}"]`).disabled = inCart(p) <= 1;
+    }
     $("#sSub").textContent = money(subtotal);
     $("#sDisc").textContent = discount ? "- " + money(discount) : money(0);
     $("#sDel").textContent = delivery ? money(delivery) : "Free";
     $("#sTotal").textContent = money(payable + delivery);
+    $("#sTotal2").textContent = money(payable + delivery);
     // The server charges on the payable amount, after any discount, so the gap
     // is measured there too: a coupon can push an order back under the line.
     const gap = FREE_DELIVERY_OVER - payable;
@@ -754,28 +803,61 @@ pages.cart = async () => {
     note.classList.toggle("muted", gap > 0);
     note.classList.toggle("ok", gap <= 0);
   };
+
+  // A coupon is worth a percentage of the subtotal and may carry a minimum, so
+  // it has to be re-checked whenever the basket changes: emptying it towards
+  // the minimum should take the discount away rather than leave a stale figure
+  // on screen. quiet re-checks keep the message if nothing has changed.
+  const checkCoupon = async (v, quiet) => {
+    const msg = $("#couponMsg"), seq = ++checkSeq;
+    if (!v) { discount = 0; code = ""; msg.textContent = ""; return paint(); }
+    try {
+      const r = await api(`/offers/check?code=${encodeURIComponent(v)}&subtotal=${subtotal}`);
+      if (seq !== checkSeq) return;             // a later change has overtaken this
+      discount = r.discount; code = r.code;
+      msg.innerHTML = `<span class="pill ok">${esc(r.code)} applied &mdash; ${r.percent}% off</span>`;
+    } catch (e) {
+      if (seq !== checkSeq) return;
+      discount = 0; code = "";
+      msg.innerHTML = `<span class="pill bad">${esc(e.message)}</span>`;
+      if (quiet) msg.firstChild.textContent += " at this total";
+    }
+    paint();
+  };
+
+  // One quantity, changed in place. Nothing else on the page is rebuilt, so a
+  // half-typed address survives it.
+  const setLine = async (id, qty) => {
+    const p = lines.find(x => x.id === id);
+    if (!p) return;
+    const next = Math.max(0, Math.min(ceiling(p), Math.floor(qty) || 0));
+    setQty(id, next);
+    refreshBadges();
+    if (!next) {
+      const row = $(`[data-line="${id}"]`);
+      row.remove();
+      lines.splice(lines.indexOf(p), 1);
+      toast(`${p.name} removed`);
+      if (!lines.length) return route();      // nothing left: show the empty cart
+    } else {
+      $(`[data-qty="${id}"]`).value = next;
+    }
+    paint();
+    if (code) await checkCoupon(code, true);
+  };
+
   paint();
 
   // a code chosen on the Offers page, used once and then forgotten
   if (store.coupon) {
     $("#coupon").value = store.coupon;
     store.coupon = "";
-    setTimeout(() => $("#applyBtn").click(), 0);
+    checkCoupon($("#coupon").value, false);
   }
 
-  $("#applyBtn").addEventListener("click", async () => {
-    const v = $("#coupon").value.trim();
-    const msg = $("#couponMsg");
-    if (!v) { discount = 0; code = ""; msg.textContent = ""; return paint(); }
-    try {
-      const r = await api(`/offers/check?code=${encodeURIComponent(v)}&subtotal=${subtotal}`);
-      discount = r.discount; code = r.code;
-      msg.innerHTML = `<span class="pill ok">${esc(r.code)} applied — ${r.percent}% off</span>`;
-    } catch (e) {
-      discount = 0; code = "";
-      msg.innerHTML = `<span class="pill bad">${esc(e.message)}</span>`;
-    }
-    paint();
+  $("#applyBtn").addEventListener("click", () => checkCoupon($("#coupon").value.trim(), false));
+  $("#coupon").addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); $("#applyBtn").click(); }
   });
 
   $("#addrPick")?.addEventListener("change", e => {
@@ -784,16 +866,27 @@ pages.cart = async () => {
     $("#oName").value = a.name; $("#oPhone").value = a.phone;
     $("#oAddr").value = [a.line, a.city, a.pincode].filter(Boolean).join(", ");
   });
-  $$("[data-inc]").forEach(b => b.addEventListener("click", () => { addToCart(+b.dataset.inc, 1); route(); }));
-  $$("[data-dec]").forEach(b => b.addEventListener("click", () => { addToCart(+b.dataset.dec, -1); route(); }));
-  $$("[data-remove]").forEach(b => b.addEventListener("click", () => { setQty(+b.dataset.remove, 0); route(); }));
-  $$("[data-qty]").forEach(i => i.addEventListener("change", () => { setQty(+i.dataset.qty, +i.value); route(); }));
+
+  $$("[data-inc]").forEach(b => b.addEventListener("click",
+    () => setLine(+b.dataset.inc, (store.cart[b.dataset.inc] || 0) + 1)));
+  $$("[data-dec]").forEach(b => b.addEventListener("click",
+    () => setLine(+b.dataset.dec, (store.cart[b.dataset.dec] || 0) - 1)));
+  $$("[data-remove]").forEach(b => b.addEventListener("click",
+    () => setLine(+b.dataset.remove, 0)));
+  $$("[data-qty]").forEach(i => i.addEventListener("change", () => {
+    // A typed 0 removes the line, as it always did. Anything that is not a
+    // number at all -- an emptied box, or letters, which a number input hands
+    // over as "" -- puts back what was there rather than deleting the line.
+    const was = store.cart[i.dataset.qty], typed = parseInt(i.value, 10);
+    setLine(+i.dataset.qty, Number.isFinite(typed) ? typed : was);
+  }));
 
   $("#orderForm").addEventListener("submit", async e => {
-    e.preventDefault();
-    const btn = $("#placeBtn");
+    e.preventDefault();                       // the browser has already checked
+    const btn = $("#placeBtn");               // required, pattern and minlength
     const fd = new FormData(e.target);
-    btn.disabled = true; btn.textContent = "Placing…";
+    $$(".err", e.target).forEach(n => n.remove());
+    btn.disabled = true; btn.textContent = "Placing\u2026";
     try {
       const order = await api("/orders", "POST", {
         name: fd.get("name"), phone: fd.get("phone"), address: fd.get("address"),
@@ -806,8 +899,10 @@ pages.cart = async () => {
     } catch (err) {
       btn.disabled = false; btn.textContent = "Place Order";
       const box = document.createElement("p");
-      box.className = "err"; box.textContent = err.message;
+      box.className = "err"; box.setAttribute("role", "alert");
+      box.textContent = err.message;
       e.target.prepend(box);
+      box.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   });
 };
