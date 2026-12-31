@@ -490,10 +490,6 @@ tfoot td{border-top:2px solid var(--line)}
 .faq-body{padding:4px 16px 14px}
 .faq-body p{margin:10px 0}
 
-/* every detail still to be supplied, marked so it cannot be read as copy */
-.tofill{background:#fff3cd;border:1px dashed #8a5f10;border-radius:6px;
-  padding:1px 7px;color:#6b4a0c;font-weight:600;font-size:.86rem;
-  white-space:nowrap}
 /* one cancelled order on the dashboard: details left, money right */
 .cx-row{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;
   padding:10px 0;border-bottom:1px solid var(--line)}

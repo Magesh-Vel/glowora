@@ -1825,6 +1825,34 @@ const HELP_SECTIONS = [["shipping", "Shipping"], ["returns", "Returns"],
                        ["contact", "Contact"], ["privacy", "Privacy"],
                        ["faq", "FAQ"]];
 
+// Everything on the Help page that is a fact about the business rather than
+// about how the site works. These were written out as "[TO FILL]" in ten
+// separate places in the markup, which published a developer's note to
+// customers in a yellow dashed box and meant filling them in was ten edits.
+// Fill one in here and it appears on the page; leave it empty and its line is
+// left off, because a question with no answer is better not asked.
+const HELP_FACTS = {
+  deliveryTime: "",            // how long delivery takes
+  deliveryArea: "",            // where we deliver
+  returnHow: "",               // how to start a return
+  refundWhen: "",              // when a refund arrives
+  damaged: "",                 // damaged or wrong item
+  email: "",                   // contact email
+  phone: "",                   // contact phone
+  hours: "",                   // working hours
+  mailProvider: "",            // who sends reset and cancellation emails
+  dataRequests: "",            // how to ask for a copy, or for deletion
+};
+// extra holds bullets that come from the code rather than from the shop, so a
+// section can still have a list when none of its facts are filled in.
+const factList = (pairs, extra = "") => {
+  const have = pairs.filter(([k]) => HELP_FACTS[k])
+    .map(([k, label]) => `<li><strong>${label}</strong> ${esc(HELP_FACTS[k])}</li>`).join("");
+  return extra || have
+    ? `<ul>${extra}${have}</ul>`
+    : `<p class="muted small">Not published yet.</p>`;
+};
+
 const faqItem = (q, a) => `<details class="faq-item">
   <summary>${q}</summary><div class="faq-body">${a}</div></details>`;
 
@@ -1840,46 +1868,39 @@ pages.help = async (section) => {
     </nav>
 
     <section class="help-sec" id="sec-shipping">
-      <h2>Shipping</h2>
+      <h2 tabindex="-1">Shipping</h2>
       <p>Orders are packed within 24 hours of being placed.</p>
-      <ul>
-        <li><strong>Delivery charge.</strong> ${freeDeliveryNote()}
+      ${factList([["deliveryTime", "How long it takes."],
+                  ["deliveryArea", "Where we deliver."]],
+        `<li><strong>Delivery charge.</strong> ${freeDeliveryNote()}
           Below that it is ${money(DELIVERY_FEE)}. The charge is worked out on
           what is left after any discount, so a coupon can take an order back
-          under ${money(FREE_DELIVERY_OVER)}.</li>
-        <li><strong>How long it takes.</strong> <b class="tofill">[TO FILL]</b></li>
-        <li><strong>Where we deliver.</strong> <b class="tofill">[TO FILL]</b></li>
-      </ul>
+          under ${money(FREE_DELIVERY_OVER)}.</li>`)}
       <p class="small muted">Follow an order from
         <a href="#/orders">My Orders</a>: it moves from Placed to Confirmed,
         Processing, Shipped and Delivered.</p>
     </section>
 
     <section class="help-sec" id="sec-returns">
-      <h2>Returns</h2>
+      <h2 tabindex="-1">Returns</h2>
       <p>Unopened items can be returned within 7 days of delivery.</p>
-      <ul>
-        <li><strong>How to start one.</strong> <b class="tofill">[TO FILL]</b></li>
-        <li><strong>When the refund arrives.</strong> <b class="tofill">[TO FILL]</b></li>
-        <li><strong>Damaged or wrong item.</strong> <b class="tofill">[TO FILL]</b></li>
-      </ul>
+      ${factList([["returnHow", "How to start one."],
+                  ["refundWhen", "When the refund arrives."],
+                  ["damaged", "Damaged or wrong item."]])}
       <p class="small muted">A return is different from a cancellation. While an
         order still says Placed you can cancel it yourself and nothing ships.</p>
     </section>
 
     <section class="help-sec" id="sec-contact">
-      <h2>Contact</h2>
-      <ul>
-        <li><strong>Email.</strong> <b class="tofill">[TO FILL]</b></li>
-        <li><strong>Phone.</strong> <b class="tofill">[TO FILL]</b></li>
-        <li><strong>Working hours.</strong> <b class="tofill">[TO FILL]</b></li>
-      </ul>
+      <h2 tabindex="-1">Contact</h2>
+      ${factList([["email", "Email."], ["phone", "Phone."],
+                  ["hours", "Working hours."]])}
       <p class="small muted">Forgotten your password? Ask for a reset link from the
         <a href="#/forgot">log-in page</a> rather than writing in.</p>
     </section>
 
     <section class="help-sec" id="sec-privacy">
-      <h2>Privacy</h2>
+      <h2 tabindex="-1">Privacy</h2>
       <p>This describes what this site actually records, which is only what it
         needs to take an order and keep you signed in.</p>
 
@@ -1906,16 +1927,20 @@ pages.help = async (section) => {
         <li><strong>Nobody, for advertising.</strong> There is no analytics,
           no advertising and no third-party tracking on this site.</li>
         <li><strong>Email.</strong> Password reset links and order cancellation
-          notices are sent through an email provider: <b class="tofill">[TO FILL]</b></li>
+          notices are sent through an email provider${HELP_FACTS.mailProvider
+            ? `: ${esc(HELP_FACTS.mailProvider)}` : ""}.</li>
       </ul>
 
       <h3 class="h-sm">Your data</h3>
-      <p>To ask for a copy of what is held about you, or to have it deleted:
-        <b class="tofill">[TO FILL]</b></p>
+      ${HELP_FACTS.dataRequests
+        ? `<p>To ask for a copy of what is held about you, or to have it
+            deleted: ${esc(HELP_FACTS.dataRequests)}</p>`
+        : `<p>You can ask for a copy of what is held about you, or for it to be
+            deleted. How to ask is not published yet.</p>`}
     </section>
 
     <section class="help-sec" id="sec-faq">
-      <h2>FAQ</h2>
+      <h2 tabindex="-1">FAQ</h2>
       <div class="faq">
         ${faqItem("Which payment methods can I use?",
           `<p>Cash on Delivery only. You pay the courier when the order arrives.
@@ -1951,7 +1976,16 @@ pages.help = async (section) => {
   // queued behind it rather than run during the render.
   const go = id => {
     const el = $("#sec-" + id);
-    if (el) setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+    if (!el) return;
+    setTimeout(() => {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      // Scrolling moved the page but not the reader's place in it: the next Tab
+      // carried on from the jump link, and a screen reader stayed where it was.
+      // The heading takes focus so both continue from the section asked for.
+      // preventScroll, because focusing would otherwise scroll the heading into
+      // view itself and lose the 86px .help-sec keeps clear of the sticky header.
+      $("h2", el)?.focus({ preventScroll: true });
+    }, 0);
   };
   if (section) go(section);
 
