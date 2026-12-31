@@ -1702,7 +1702,7 @@ function cancellationPanel(d) {
           <span class="small muted"> ${esc(o.name || "Customer")}</span>
           <div class="small muted">${esc(fmtDate(o.cancelled || o.created))}
             · ${esc(cancelledBy(o))}
-            · ${o.items.length} item${o.items.length === 1 ? "" : "s"}</div>
+            · ${plural(o.items.length, "item")}</div>
           ${o.cancel_reason
             ? `<div class="small cx-reason">&ldquo;${esc(o.cancel_reason)}&rdquo;</div>`
             : `<div class="small muted">No reason given</div>`}
@@ -1723,8 +1723,8 @@ async function adminDashboard() {
   view.innerHTML = `<div class="with-side">${adminSide("Dashboard")}<section>
     <h1>Dashboard</h1>
     <div class="stats">
-      <div class="stat"><div class="k">Orders</div><div class="v">${d.count}</div></div>
-      <div class="stat"><div class="k">Sales</div><div class="v">${money(d.sales)}</div></div>
+      <div class="stat"><div class="k">Orders, all time</div><div class="v">${d.count}</div></div>
+      <div class="stat"><div class="k">Sales, all time</div><div class="v">${money(d.sales)}</div></div>
       <div class="stat"><div class="k">Low stock</div><div class="v">${d.low}</div>
         ${d.low ? `<a class="small" href="#/admin/alerts">See what to restock &rarr;</a>` : ""}</div>
       <div class="stat"><div class="k">Customers</div><div class="v">${d.customers}</div></div>
@@ -1733,13 +1733,20 @@ async function adminDashboard() {
       cancelled orders.</p>` : ""}
     ${cancellationPanel(d)}
     <h2>Recent Orders</h2>
-    ${d.orders.length ? `<div class="scroll panel flush"><table>
-      <thead><tr><th>Order / Customer</th><th>Date</th><th>Total</th><th>Status</th></tr></thead>
+    ${d.orders.length ? `<div class="scroll panel flush"><table class="orders">
+      <thead><tr><th scope="col">Order</th><th scope="col">Date</th>
+        <th scope="col">Total</th><th scope="col">Status</th></tr></thead>
       <tbody>${d.orders.map(o => `<tr>
-        <td><a href="#/orders/${o.id}">#GLW-${o.id}</a><div class="small muted">${esc(o.name || "Customer")}</div></td>
-        <td>${fmtDate(o.created)}</td><td>${money(o.total)}</td>
-        <td>${statusCell(o)}</td>
-      </tr>`).join("")}</tbody></table></div>` : `<p class="empty">No orders yet.</p>`}
+        <td data-label="Order"><div><a href="#/orders/${o.id}">#GLW-${o.id}</a>
+          <div class="small muted">${esc(o.name || "Customer")}</div></div></td>
+        <td data-label="Date">${fmtDate(o.created)}</td>
+        <td data-label="Total">${money(o.total)}</td>
+        <td data-label="Status">${statusCell(o)}</td>
+      </tr>`).join("")}</tbody></table></div>
+      ${d.count + d.cancelled > d.orders.length
+        ? `<p class="small muted caption">The latest ${d.orders.length}.
+             <a href="#/admin/orders">See all orders &rarr;</a></p>` : ""}`
+      : `<p class="empty">No orders yet.</p>`}
     <p class="mt-18"><a href="#/admin/reports">View the sales report &rarr;</a></p>
   </section></div>`;
   bindStatus();
@@ -1757,7 +1764,10 @@ const statusCell = o => {
   const here = STATUSES.indexOf(o.status);
   if (here === STATUSES.length - 1) return statusPill(o.status);
   const choices = [o.status, STATUSES[here + 1]];
-  return `<select data-status="${o.id}">${choices.map(st =>
+  // Without a name of its own a screen reader announces this as a bare
+  // combo box: the row says which order it belongs to, the control did not.
+  return `<select data-status="${o.id}" aria-label="Status of order #GLW-${o.id}"
+    >${choices.map(st =>
     `<option ${st === o.status ? "selected" : ""}>${st}</option>`).join("")}</select>`;
 };
 
