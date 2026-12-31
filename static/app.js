@@ -816,6 +816,16 @@ pages.cart = async () => {
 
   const addresses = loggedIn() ? await api("/addresses").catch(() => []) : [];
   const inCart = p => store.cart[p.id] || 0;
+  // The basket is kept on the device, so stock can fall between visits. A line
+  // left above what is left would render its old quantity against a lower max,
+  // total up at that quantity, and be refused by the server at the very end.
+  // Bring it down first, and say so, so the figures are the real ones.
+  const trimmed = lines.filter(p => p.stock > 0 && inCart(p) > ceiling(p));
+  if (trimmed.length) {
+    trimmed.forEach(p => setQty(p.id, ceiling(p)));
+    refreshBadges();
+    toast(`Stock has changed — ${trimmed.map(p => `${p.name} is now ${ceiling(p)}`).join(", ")}`);
+  }
   const lineRow = p => `<div class="line" data-line="${p.id}">
     ${thumb(p)}
     <div>
@@ -878,6 +888,7 @@ pages.cart = async () => {
                    above on a narrow one, so the figure being agreed to is repeated
                    at the point of agreeing to it -->
               <p class="pay-total">Total to pay <strong id="sTotal2"></strong></p>
+              <p class="err m-0 mb-10" id="stockBlock" role="alert" hidden></p>
               <button id="placeBtn" class="auth-go">Place Order</button>
             </fieldset>
           </form>
@@ -920,6 +931,18 @@ pages.cart = async () => {
       $(`[data-inc="${p.id}"]`).disabled = inCart(p) >= ceiling(p);
       $(`[data-dec="${p.id}"]`).disabled = inCart(p) <= 1;
     }
+    // A line with nothing in stock will be refused by the server, and the page
+    // knows it already. Hold the button and say which line, rather than letting
+    // an address be filled in for an order that cannot be placed.
+    const gone = lines.filter(p => p.stock === 0);
+    const block = $("#stockBlock"), btn = $("#placeBtn");
+    block.textContent = gone.length
+      ? `${gone.map(p => p.name).join(", ")} ${gone.length === 1 ? "is" : "are"} `
+        + `out of stock. Remove ${gone.length === 1 ? "it" : "them"} to place this order.`
+      : "";
+    block.hidden = !gone.length;
+    btn.disabled = gone.length > 0;
+
     $("#sSub").textContent = money(subtotal);
     $("#sDisc").textContent = discount ? "- " + money(discount) : money(0);
     $("#sDel").textContent = delivery ? money(delivery) : "Free";
