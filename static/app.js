@@ -1056,7 +1056,8 @@ pages.cart = async () => {
                    at the point of agreeing to it -->
               <p class="pay-total">Total to pay <strong id="sTotal2"></strong></p>
               <p class="err m-0 mb-10" id="stockBlock" role="alert" hidden></p>
-              <button id="placeBtn" class="auth-go">Place Order</button>
+              <button id="placeBtn" class="auth-go"
+                aria-describedby="stockBlock">Place Order</button>
             </fieldset>
           </form>
         </section>
@@ -1103,11 +1104,16 @@ pages.cart = async () => {
     // an address be filled in for an order that cannot be placed.
     const gone = lines.filter(p => p.stock === 0);
     const block = $("#stockBlock"), btn = $("#placeBtn");
-    block.textContent = gone.length
+    const why = gone.length
       ? `${gone.map(p => p.name).join(", ")} ${gone.length === 1 ? "is" : "are"} `
         + `out of stock. Remove ${gone.length === 1 ? "it" : "them"} to place this order.`
       : "";
-    block.hidden = !gone.length;
+    // Unhidden first, then written. role="alert" announces a change inside a
+    // live region, and the text used to be put there while the element was
+    // still hidden -- so by the time anything could observe it, nothing had
+    // changed. .err carries a background, so it cannot simply stay on the page.
+    block.hidden = !why;
+    block.textContent = why;
     btn.disabled = gone.length > 0;
 
     $("#sSub").textContent = money(subtotal);
@@ -1194,6 +1200,18 @@ pages.cart = async () => {
     $("#oAddr").value = [a.line, a.city, a.pincode].filter(Boolean).join(", ");
   });
 
+  const typed = $$("#oName, #oPhone, #oAddr");
+  // The browser measures required and minlength against what is in the box;
+  // the server measures them against the trimmed value. Five spaces satisfied
+  // minlength="5" and came back refused as "Address cannot be blank" a round
+  // trip later. Trimming on the way out of a field makes the two agree, and
+  // shows the reader an empty box rather than one that looks filled in.
+  typed.forEach(el => el.addEventListener("blur", () => { el.value = el.value.trim(); }));
+  // Setting .value from script fires no input event, so the picker filling
+  // these in does not clear itself.
+  const pick = $("#addrPick");
+  if (pick) typed.forEach(el => el.addEventListener("input", () => { pick.value = ""; }));
+
   $$("[data-inc]").forEach(b => b.addEventListener("click",
     () => setLine(+b.dataset.inc, (store.cart[b.dataset.inc] || 0) + 1)));
   $$("[data-dec]").forEach(b => b.addEventListener("click",
@@ -1209,8 +1227,14 @@ pages.cart = async () => {
   }));
 
   $("#orderForm").addEventListener("submit", async e => {
-    e.preventDefault();                       // the browser has already checked
-    const btn = $("#placeBtn");               // required, pattern and minlength
+    e.preventDefault();
+    // Enter in a field submits without blurring it, so the trim has to happen
+    // here too -- and the browser has to judge the trimmed text, which means
+    // asking it again. reportValidity shows its own message on the first field
+    // at fault, instead of sending spaces off to be refused by the server.
+    $$("#oName, #oPhone, #oAddr", e.target).forEach(el => { el.value = el.value.trim(); });
+    if (!e.target.reportValidity()) return;
+    const btn = $("#placeBtn");
     const fd = new FormData(e.target);
     $$(".err", e.target).forEach(n => n.remove());
     btn.disabled = true; btn.textContent = "Placing\u2026";
