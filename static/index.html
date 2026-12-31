@@ -17,19 +17,18 @@
 
   <button class="burger" id="burger" aria-label="Menu" aria-expanded="false">&#9776;</button>
 
-  <!-- outside .nav, like the cart link: inside it the box was hidden behind the
-       burger on a phone, so searching took two taps and the field sat below
-       four menu links -->
-  <form class="search" id="searchForm" role="search">
-    <input id="globalSearch" type="search" placeholder="Search products" aria-label="Search products"
-           autocomplete="off" enterkeyhint="search">
-  </form>
-
   <nav id="nav" class="nav">
     <a href="#/">Home</a>
     <a href="#/shop">Shop</a>
     <a href="#/categories">Categories</a>
     <a href="#/offers">Offers</a>
+    <!-- Mid-nav on a wide screen, where it belongs. On a phone the menu itself
+         stays on the page and only the links fold away, so this box is always
+         reachable: see the 760px block in style.css. -->
+    <form class="search" id="searchForm" role="search">
+      <input id="globalSearch" type="search" placeholder="Search products" aria-label="Search products"
+             autocomplete="off" enterkeyhint="search">
+    </form>
     <a href="#/account">Account</a>
     <a href="#/wishlist">Wishlist <span class="badge" id="wishCount" hidden>0</span></a>
     <a href="#/admin" id="adminLink" hidden>Admin</a>
