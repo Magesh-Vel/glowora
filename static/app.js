@@ -921,13 +921,36 @@ pages.cart = async () => {
       </section>`;
     return;
   }
-  const { items: all } = await api("/products?limit=100");
-  const lines = ids.map(id => all.find(p => p.id === id)).filter(Boolean);
-  ids.filter(id => !lines.some(p => p.id === id)).forEach(id => setQty(id, 0));
-  if (!lines.length) return route();        // the whole basket had gone stale
+  // The addresses are for the saved-address picker and have nothing to do with
+  // the lines, so the request goes out now and is awaited once the lines are
+  // settled, rather than queueing behind them.
+  const wantAddresses = loggedIn() ? api("/addresses").catch(() => []) : Promise.resolve([]);
 
-  const addresses = loggedIn() ? await api("/addresses").catch(() => []) : [];
+  const { items: all, total } = await api("/products?limit=100");
+  const byId = new Map(all.map(p => [p.id, p]));
+  // The server caps /products at 100 rows however many are asked for. Past
+  // that, an id missing from the page is no evidence the product has gone --
+  // it may simply be on a page nobody asked for -- and this page took it as
+  // evidence and deleted the line, without a word, from a basket the customer
+  // had filled. /products/{id} answers 404 only when a product has really
+  // gone, so each straggler is asked about by name.
+  const unseen = ids.filter(id => !byId.has(id));
+  if (unseen.length && total > all.length)
+    for (const p of await Promise.all(unseen.map(id => api(`/products/${id}`).catch(() => null))))
+      if (p) byId.set(p.id, p);
+
+  const lines = ids.map(id => byId.get(id)).filter(Boolean);
   const inCart = p => store.cart[p.id] || 0;
+  const notes = [];
+
+  // What is left after that really has gone: withdrawn from sale, or deleted.
+  // Taking it out is right; doing it in silence was not.
+  const dropped = ids.filter(id => !byId.has(id));
+  dropped.forEach(id => setQty(id, 0));
+  if (dropped.length) notes.push(dropped.length === 1
+    ? "An item in your basket is no longer on sale, and has been taken out"
+    : `${dropped.length} items in your basket are no longer on sale, and have been taken out`);
+
   // The basket is kept on the device, so stock can fall between visits. A line
   // left above what is left would render its old quantity against a lower max,
   // total up at that quantity, and be refused by the server at the very end.
@@ -935,9 +958,14 @@ pages.cart = async () => {
   const trimmed = lines.filter(p => p.stock > 0 && inCart(p) > ceiling(p));
   if (trimmed.length) {
     trimmed.forEach(p => setQty(p.id, ceiling(p)));
-    refreshBadges();
-    toast(`Stock has changed — ${trimmed.map(p => `${p.name} is now ${ceiling(p)}`).join(", ")}`);
+    notes.push(`Stock has changed — ${trimmed.map(p => `${p.name} is now ${ceiling(p)}`).join(", ")}`);
   }
+  // One toast, not two. toast() writes over whatever is on screen and resets
+  // its timer, so a second call would wipe the first before it could be read.
+  if (notes.length) { refreshBadges(); toast(notes.join(". ") + "."); }
+  if (!lines.length) return route();        // the whole basket had gone stale
+
+  const addresses = await wantAddresses;
   const lineRow = p => `<div class="line" data-line="${p.id}">
     ${thumb(p)}
     <div>
@@ -965,6 +993,7 @@ pages.cart = async () => {
         <section class="panel">
           <h2 class="muted eyebrow">Cart items <span class="muted" id="lineCount"></span></h2>
           ${lines.map(lineRow).join("")}
+          <p class="m-0 mt-10"><a href="#/shop">Continue shopping</a></p>
         </section>
 
         <section class="panel mt-18">
@@ -1101,11 +1130,16 @@ pages.cart = async () => {
     setQty(id, next);
     refreshBadges();
     if (!next) {
-      const row = $(`[data-line="${id}"]`);
+      const row = $(`[data-line="${id}"]`), at = lines.indexOf(p);
       row.remove();
-      lines.splice(lines.indexOf(p), 1);
+      lines.splice(at, 1);
       toast(`${p.name} removed`);
       if (!lines.length) return route();      // nothing left: show the empty cart
+      // The Remove that was just pressed went with its row, so focus fell back
+      // to <body> and the next Tab started again from the top of the page.
+      // Hand it to the line that took this one's place, or to the new last one.
+      const left = $$("[data-remove]");
+      left[Math.min(at, left.length - 1)]?.focus();
     } else {
       $(`[data-qty="${id}"]`).value = next;
     }
