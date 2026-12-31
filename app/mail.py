@@ -5,6 +5,7 @@ blank and nothing is sent: the message is printed to the terminal and saved
 under outbox/ instead, so password reset can be built and tested without an
 email account. Uses Python's built-in smtplib, so there is no new dependency.
 """
+import logging
 import os
 import smtplib
 import ssl
@@ -13,6 +14,14 @@ from email.message import EmailMessage
 from pathlib import Path
 
 OUTBOX = Path(__file__).resolve().parent.parent / "outbox"
+
+# Goes through uvicorn's handlers, so failures land wherever the server's log
+# lands rather than only on somebody's terminal.
+log = logging.getLogger("glowora.mail")
+
+
+def _production():
+    return os.environ.get("APP_ENV", "development").strip().lower() == "production"
 
 
 def settings():
@@ -45,12 +54,25 @@ def send(to: str, subject: str, body: str) -> bool:
 
     Never raises: a mail problem must not break the request that triggered it,
     and must not reveal whether an address is registered.
+
+    A message body can carry a live password-reset link, so it is only ever
+    written down or printed in development, where that is the point: there is
+    no mail server and the link has to be reachable somehow. In production the
+    body is never logged, never saved, and never printed.
     """
     cfg = settings()
 
     if not cfg["host"]:
+        if _production():
+            # Writing a working reset token to disk is not a fallback, it is a
+            # second way in. Say loudly that mail is unconfigured and drop it.
+            log.error("SMTP_HOST is not set and APP_ENV=production: "
+                      "cannot send %r to %s. The message was discarded, not "
+                      "saved, because its body may contain a reset link.",
+                      subject, to)
+            return False
         path = _save_to_outbox(to, subject, body)
-        print(f"\n[email] SMTP_HOST is not set, so nothing was sent.")
+        print("\n[email] SMTP_HOST is not set, so nothing was sent.")
         print(f"[email] To:      {to}")
         print(f"[email] Subject: {subject}")
         for line in body.strip().splitlines():
@@ -79,9 +101,19 @@ def send(to: str, subject: str, body: str) -> bool:
                 s.send_message(msg)
         return True
     except Exception as e:
-        # log it and carry on; the caller still replies as if all went well
-        print(f"[email] could not send to {to}: {type(e).__name__}: {e}", flush=True)
-        _save_to_outbox(to, subject, body)
+        # Log the failure and carry on: the caller still replies as if all went
+        # well, because the reply must not say whether an address is registered.
+        #
+        # The recipient, the subject and the error are enough to diagnose this.
+        # The body is deliberately not among them: it can hold a live reset
+        # link, and this used to be saved to outbox/ on failure, which turned a
+        # flaky mail server into a working reset token sitting on disk. The
+        # SMTP password is never logged either -- it is only ever read from the
+        # environment and handed to smtplib.
+        log.error("could not send %r to %s: %s: %s",
+                  subject, to, type(e).__name__, e)
+        if not _production():
+            _save_to_outbox(to, subject, body)      # dev convenience only
         return False
 
 

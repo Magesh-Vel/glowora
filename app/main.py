@@ -3,7 +3,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal, Optional
 import jwt
-from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from fastapi import (FastAPI, BackgroundTasks, Depends, HTTPException,
+                     UploadFile, File)
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
@@ -545,8 +546,15 @@ def too_many(db, model, user_id):
 
 
 @app.post("/api/forgot-password")
-def forgot_password(d: ForgotIn, db=Depends(get_db)):
-    """Always answers the same, so nobody can use it to discover who has an account."""
+def forgot_password(d: ForgotIn, bg: BackgroundTasks, db=Depends(get_db)):
+    """Always answers the same, so nobody can use it to discover who has an account.
+
+    The same wording is not enough on its own. Sending used to happen inline,
+    so an unknown address returned at once while a known one waited on SMTP --
+    up to the 20 second timeout. The clock said what the words would not. The
+    send is handed to a background task now, and the reply leaves immediately
+    whichever branch was taken.
+    """
     user = db.scalar(select(User).where(func.lower(User.email) == d.email))
     if not user:
         return SAME_ANSWER
@@ -559,7 +567,7 @@ def forgot_password(d: ForgotIn, db=Depends(get_db)):
 
     link = f"{mail.app_url()}/#/reset/{raw}"
     subject, body = mail.reset_email(user.name, link, RESET_MINUTES)
-    mail.send(user.email, subject, body)
+    bg.add_task(mail.send, user.email, subject, body)
     return SAME_ANSWER
 
 
