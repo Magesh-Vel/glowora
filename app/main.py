@@ -1018,9 +1018,19 @@ def place_order(d: OrderIn, user=Depends(current_user), db=Depends(get_db)):
 
 
 @app.get("/api/orders")
-def my_orders(user=Depends(current_user), db=Depends(get_db)):
-    s = select(Order).where(Order.user_id == user.id).order_by(Order.id.desc())
-    return [order_out(o) for o in db.scalars(s)]
+def my_orders(limit: int = 20, offset: int = 0,
+              user=Depends(current_user), db=Depends(get_db)):
+    """One customer's own orders, newest first, a page at a time.
+
+    This returned every order they had ever placed, each with every one of
+    its items, in a single reply. Order history is the one list in the shop
+    that only grows, so that reply grew without limit -- about half a
+    kilobyte an order. Paged the same way the order book is.
+    """
+    s = select(Order).where(Order.user_id == user.id)
+    total = db.scalar(select(func.count()).select_from(s.subquery()))
+    s = s.order_by(Order.id.desc()).limit(max(1, min(limit, 100))).offset(max(0, offset))
+    return {"items": [order_out(o) for o in db.scalars(s)], "total": total}
 
 
 @app.get("/api/orders/{oid}")

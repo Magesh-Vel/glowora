@@ -1450,12 +1450,12 @@ pages.orders = async (id) => {
       <p class="crumb"><a href="#/orders">My Orders</a> / #GLW-${o.id}</p>
       <h1>Order #GLW-${o.id}</h1>
       <p class="muted small">Placed ${fmtDate(o.created)} · ${esc(o.payment)}
-        · ${plural(o.items.length, "item")}</p>
+        · ${plural(o.items.reduce((t, i) => t + i.qty, 0), "item")}</p>
       ${timeline(o.status, o)}
       <div class="panel">
         ${o.items.map(i => `<div class="line">
           ${thumb(i)}
-          <div><strong>${esc(i.name)}</strong>
+          <div><a href="#/product/${i.product_id}"><strong>${esc(i.name)}</strong></a>
             <div class="small muted">${money(i.price)} × ${i.qty}</div></div>
           <div><strong>${money(i.price * i.qty)}</strong></div></div>`).join("")}
         <div class="sum-row"><span>Subtotal</span><span>${money(o.subtotal)}</span></div>
@@ -1482,25 +1482,62 @@ pages.orders = async (id) => {
     bindCancel(o.id, () => pages.orders(id));
     return;
   }
-  const list = await api("/orders");
+  // The history arrived whole, however long it was, and every row of it was
+  // rendered at once. It is the one list here that only ever grows, so it is
+  // paged now, the same way the order book is.
+  let shown = 0;
   view.innerHTML = `<div class="with-side with-side-mid">${accountSide("My Orders")}<section>
     <h1>Order History</h1>
-    <p class="muted small">${list.length ? plural(list.length, "order") : ""}</p>
-    ${list.length ? `<div class="scroll panel flush">
-      <table class="orders"><thead><tr>
-        <th scope="col">Order</th><th scope="col">Date</th><th scope="col">Items</th>
-        <th scope="col">Total</th><th scope="col">Status</th>
-      </tr></thead>
-      <tbody>${list.map(o => `<tr>
-        <td data-label="Order"><a href="#/orders/${o.id}">#GLW-${o.id}</a></td>
-        <td data-label="Date">${fmtDate(o.created)}</td>
-        <td data-label="Items">${esc(itemSummary(o))}</td>
-        <td data-label="Total">${money(o.total)}</td>
-        <td data-label="Status">${statusPill(o.status)}</td>
-        </tr>`).join("")}</tbody></table></div>`
-      : `<p class="empty">No orders yet. <a href="#/shop">Start shopping</a>.</p>`}
+    <p class="muted small" id="orderCount" role="status" aria-live="polite"></p>
+    <div id="orderList"></div>
+    <p class="m-0 mt-16"><button class="btn-ghost" id="moreOrders" hidden>Load more</button></p>
   </section></div>`;
+
+  // historyRow, not orderRow: the order book has a module-level orderRow of its
+  // own, and naming this the same shadowed it inside this function.
+  const historyRow = o => `<tr>
+    <td data-label="Order"><a href="#/orders/${o.id}">#GLW-${o.id}</a></td>
+    <td data-label="Date">${fmtDate(o.created)}</td>
+    <td data-label="Items">${esc(itemSummary(o))}</td>
+    <td data-label="Total">${money(o.total)}</td>
+    <td data-label="Status">${statusPill(o.status)}</td>
+    </tr>`;
+
+  const load = async append => {
+    const btn = $("#moreOrders"), list = $("#orderList");
+    btn.disabled = true; btn.textContent = "Loading…";
+    try {
+      const { items, total } = await api(`/orders?limit=${ORDER_PAGE}&offset=${append ? shown : 0}`);
+      shown = append ? shown + items.length : items.length;
+      if (!total) {
+        list.innerHTML = `<p class="empty">No orders yet. <a href="#/shop">Start shopping</a>.</p>`;
+      } else {
+        if (!append) list.innerHTML = `<div class="scroll panel flush">
+          <table class="orders"><thead><tr>
+            <th scope="col">Order</th><th scope="col">Date</th><th scope="col">Items</th>
+            <th scope="col">Total</th><th scope="col">Status</th>
+          </tr></thead><tbody></tbody></table></div>`;
+        // beforeend, so the rows already read keep their place rather than
+        // being written out again underneath the reader
+        $("tbody", list).insertAdjacentHTML("beforeend", items.map(historyRow).join(""));
+      }
+      // Says what is on screen against what there is, so the button is not the
+      // only clue that this is a page rather than the lot.
+      $("#orderCount").textContent = !total ? ""
+        : shown < total ? `Showing ${shown} of ${plural(total, "order")}`
+        : plural(total, "order");
+      btn.hidden = shown >= total;
+    } finally { btn.disabled = false; btn.textContent = "Load more"; }
+  };
+
+  // A failed Load more must not cost the rows already on screen, which is what
+  // letting it reach route() would do.
+  $("#moreOrders").addEventListener("click", () => load(true).catch(e => toast(e.message)));
+  await load(false);
 };
+
+// 20 at a time, as the order book uses.
+const ORDER_PAGE = 20;
 
 // What is in an order, in one line. The list used to show only a number, a
 // date and a total, so two orders a week apart were told apart by date alone.
