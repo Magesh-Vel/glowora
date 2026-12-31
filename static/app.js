@@ -1333,31 +1333,115 @@ async function adminReviews() {
   }));
 }
 
+/* ---------- sales report ---------- */
+
+// The report endpoint groups by date, so it returns only the days that had an
+// order. Charting those alone drew "the last 14 days" as a single bar. The
+// quiet days are put back here, as zeroes, so the shape is the real one.
+// Dates are built in UTC because func.date() on the server reads UTC
+// timestamps; local time would shift the whole series by a day.
+function fillDays(points, days) {
+  const key = d => d.toISOString().slice(0, 10);
+  const now = new Date();
+  const all = new Set();
+  for (let i = days - 1; i >= 0; i--)
+    all.add(key(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(),
+                                  now.getUTCDate() - i))));
+  points.forEach(p => all.add(p.day));   // anything on the window's edge
+  const have = new Map(points.map(p => [p.day, p]));
+  return [...all].sort()
+    .map(day => have.get(day) || { day, sales: 0, orders: 0 });
+}
+
+// A round number above the tallest bar, so the chart keeps a little headroom
+// and its gridlines read as figures rather than as fractions of whatever the
+// best day happened to be. The ladder is fine-grained on purpose: a coarse one
+// either leaves the tallest bar touching the ceiling (a round max such as
+// 1000 lands exactly on 1000) or doubles the scale and strands it halfway.
+function niceMax(v) {
+  if (!(v > 0)) return 100;
+  const target = v / 0.92;
+  const mag = 10 ** Math.floor(Math.log10(target));
+  return Math.ceil(mag * [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+    .find(m => target <= mag * m));
+}
+
+const plural = (n, word, many = word + "s") => `${n} ${n === 1 ? word : many}`;
+// "2026-12-30" read as plain parts: new Date(str) would be parsed as UTC and
+// then printed in local time, which can show the day before.
+const fmtDay = d => {
+  const [y, m, day] = d.split("-");
+  return `${+day} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct",
+                     "Nov","Dec"][+m - 1]} ${y}`;
+};
+
 async function adminReports() {
   const r = await api("/admin/report?days=14");
-  const max = Math.max(1, ...r.points.map(p => p.sales));
-  const totalSales = r.points.reduce((s, p) => s + p.sales, 0);
-  const totalOrders = r.points.reduce((s, p) => s + p.orders, 0);
+  const pts = fillDays(r.points, r.days);
+  const totalSales = pts.reduce((s, p) => s + p.sales, 0);
+  const totalOrders = pts.reduce((s, p) => s + p.orders, 0);
+  const top = pts.reduce((a, b) => b.sales > a.sales ? b : a, pts[0] || null);
+  const scale = niceMax(Math.max(...pts.map(p => p.sales), 0));
+  const avg = totalOrders ? Math.round(totalSales / totalOrders) : 0;
+  const sold = totalOrders > 0;
+
   view.innerHTML = `<div class="with-side">${adminSide("Reports")}<section>
     <h1>Sales Report</h1>
-    <p class="muted small">Last ${r.days} days · ${totalOrders} orders · ${money(totalSales)}</p>
-    <div class="panel">
-      ${r.points.length ? `<div class="chart">${r.points.map(p => `
-        <div class="bar" title="${p.day}: ${money(p.sales)} from ${p.orders} order(s)">
-          <i data-height="${Math.round(p.sales / max * 100)}"></i>
-          <span>${p.day.slice(5)}</span></div>`).join("")}</div>`
-        : `<p class="empty">No sales in this period yet.</p>`}
+    <p class="muted small">The last ${r.days} days, to ${fmtDay(pts[pts.length - 1].day)}.
+      Cancelled orders are left out.</p>
+
+    <div class="stats">
+      <div class="stat"><div class="k">Orders</div><div class="v">${totalOrders}</div></div>
+      <div class="stat"><div class="k">Sales</div><div class="v">${money(totalSales)}</div></div>
+      <div class="stat"><div class="k">Average order</div>
+        <div class="v">${sold ? money(avg) : "—"}</div></div>
+      <div class="stat"><div class="k">Best day</div>
+        <div class="v">${top && top.sales ? money(top.sales) : "—"}</div>
+        ${top && top.sales ? `<div class="small muted">${fmtDay(top.day)}</div>` : ""}</div>
     </div>
-    ${r.points.length ? `<div class="scroll panel flush mt-18"><table>
-      <thead><tr><th>Date</th><th>Orders</th><th>Sales</th></tr></thead>
-      <tbody>${r.points.map(p => `<tr><td>${p.day}</td><td>${p.orders}</td><td>${money(p.sales)}</td></tr>`).join("")}
-      </tbody></table></div>` : ""}
+
+    <div class="panel">
+      ${sold ? `<figure class="chart-fig">
+        <div class="chart-y" aria-hidden="true">
+          ${[scale, scale / 2, 0].map(v => `<span>${money(v)}</span>`).join("")}
+        </div>
+        <div class="chart-scroll">
+          <div class="chart-plot" role="img"
+               aria-label="Daily sales for the last ${r.days} days. The table below gives the figures.">
+            <div class="chart-lines" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="chart-bars">
+              ${pts.map(p => `<div class="bar ${p.sales ? "" : "bar-0"}"
+                title="${fmtDay(p.day)}: ${money(p.sales)} from ${plural(p.orders, "order")}"
+                ><i data-height="${p.sales ? Math.max(2, Math.round(p.sales / scale * 100)) : 0}"></i></div>`).join("")}
+            </div>
+          </div>
+          <div class="chart-x" aria-hidden="true">
+            ${pts.map(p => `<span>${p.day.slice(8)}/${p.day.slice(5, 7)}</span>`).join("")}
+          </div>
+        </div>
+      </figure>`
+        : `<p class="empty">No sales in the last ${r.days} days.</p>`}
+    </div>
+
+    ${sold ? `<div class="scroll panel flush mt-18"><table>
+      <thead><tr><th>Date</th><th class="num">Orders</th><th class="num">Sales</th></tr></thead>
+      <tbody>${pts.filter(p => p.orders).map(p => `<tr>
+        <td>${fmtDay(p.day)}</td><td class="num">${p.orders}</td>
+        <td class="num">${money(p.sales)}</td></tr>`).join("")}
+      </tbody>
+      <tfoot><tr><td><strong>Total</strong></td>
+        <td class="num"><strong>${totalOrders}</strong></td>
+        <td class="num"><strong>${money(totalSales)}</strong></td></tr></tfoot>
+      </table>
+      <p class="small muted caption">Days without an order are left out of the table;
+        the chart still shows them.</p></div>` : ""}
   </section></div>`;
-    // A bar's height is data, not design, so it cannot live in style.css. It
-    // is set here rather than written as a style="..." attribute, because the
-    // policy in deploy/nginx.conf refuses those: assigning through el.style is
-    // not an inline style as far as CSP is concerned, so the bars still draw.
-    $$("[data-height]").forEach(i => { i.style.height = i.dataset.height + "%"; });
+
+  // A bar's height is data, not design, so it cannot live in style.css. It is
+  // set here rather than written as a style="..." attribute, because the policy
+  // in deploy/nginx.conf refuses those: assigning through el.style is not an
+  // inline style as far as CSP is concerned, so the bars still draw.
+  $$("[data-height]").forEach(i => { i.style.height = i.dataset.height + "%"; });
 }
 
 async function adminOffers() {

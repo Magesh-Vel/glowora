@@ -267,12 +267,46 @@ tbody tr:last-child td{border-bottom:0}
 .stat{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
 .stat .k{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 .stat .v{font-size:1.65rem;font-weight:600;margin-top:4px}
-.chart{display:flex;align-items:flex-end;gap:7px;height:190px;padding-top:10px}
-.bar{flex:1;min-width:12px;display:flex;flex-direction:column;justify-content:flex-end;
-  align-items:center;gap:6px;height:100%}
-.bar i{display:block;width:100%;background:linear-gradient(180deg,var(--plum),#9c5b85);
-  border-radius:6px 6px 0 0;min-height:3px}
-.bar span{font-size:.68rem;color:var(--muted);white-space:nowrap}
+/* ---------- sales chart ----------
+   A scale down the left, a plot with gridlines, dates underneath. The bars and
+   the date labels are laid out by the same flex rule, so they stay in step.
+   --bar caps a column's width: a single day's bar used to be flex:1 and
+   stretched the full width of the panel, which read as one enormous block
+   rather than as one day's takings. */
+.chart-fig{--chart-h:200px; --bar:46px; --col-gap:7px;
+  display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;margin:0}
+.chart-y{display:flex;flex-direction:column;justify-content:space-between;
+  height:var(--chart-h);text-align:right;font-size:.72rem;color:var(--muted);
+  white-space:nowrap}
+/* the labels mark the lines, so they sit on them rather than between them */
+.chart-y span{transform:translateY(-50%)}
+.chart-y span:first-child{transform:none}
+.chart-y span:last-child{transform:translateY(-100%)}
+
+/* one scroller for the plot and its dates, so they can never drift apart */
+.chart-scroll{overflow-x:auto;display:flex;flex-direction:column;gap:6px}
+/* the gridlines and the bars share one grid cell rather than being positioned
+   absolutely, so the plot's width follows its bars and can overflow to scroll */
+.chart-plot{display:grid;height:var(--chart-h);border-bottom:1px solid var(--line)}
+.chart-lines,.chart-bars{grid-area:1/1;min-width:0}
+.chart-lines{display:flex;flex-direction:column;justify-content:space-between}
+.chart-lines i{border-top:1px dashed var(--line)}
+.chart-bars{display:flex;align-items:flex-end;gap:var(--col-gap)}
+
+.bar{flex:1 1 0;max-width:var(--bar);min-width:14px;height:100%;
+  display:flex;align-items:flex-end}
+.bar i{display:block;width:100%;border-radius:6px 6px 0 0;
+  background:linear-gradient(180deg,var(--plum),#9c5b85)}
+/* a day with no orders: the baseline carries it, so nothing is drawn */
+.bar-0 i{background:none}
+
+.chart-x{display:flex;gap:var(--col-gap)}
+.chart-x span{flex:1 1 0;max-width:var(--bar);min-width:14px;text-align:center;
+  font-size:.68rem;color:var(--muted);white-space:nowrap}
+
+/* right-aligned figures, so the digits line up down the column */
+.num{text-align:right}
+tfoot td{border-top:2px solid var(--line)}
 
 /* ---------- status timeline ---------- */
 .timeline{display:flex;gap:6px;margin:14px 0;flex-wrap:wrap}
@@ -353,8 +387,9 @@ tbody tr:last-child td{border-bottom:0}
   .line > :last-child{grid-column:1/-1}
 
   /* the chart scrolls rather than squashing its date labels together */
-  .chart{overflow-x:auto;padding-bottom:6px}
-  .bar{min-width:34px}
+  /* the plot scrolls rather than squashing a fortnight of dates together */
+  .chart-fig{--bar:40px; --col-gap:5px}
+  .bar,.chart-x span{min-width:28px}
 
   /* fingertip-sized tap targets (44px is Apple's and Google's guidance) */
   button,.btn-sm,.heart,select,.burger,.qty button,.side a{min-height:var(--tap)}
