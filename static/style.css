@@ -298,6 +298,23 @@ img.hero-img,img.cat-img{display:block;width:100%;height:auto;object-fit:cover;
 
 /* ---------- tables ---------- */
 .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+/* The order history is five columns, which on a phone meant sideways scrolling
+   to reach the status -- the one thing most people open the page for. Below
+   640px each row becomes a card and each cell carries its own heading, taken
+   from the data-label the markup already sets. Still one table, so it is still
+   a table to a screen reader; only the drawing changes. */
+@media (max-width:640px){
+  .orders thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .orders,.orders tbody,.orders tr,.orders td{display:block;width:100%}
+  .orders tr{border:1px solid var(--line);border-radius:var(--radius);
+    padding:10px 12px;margin-bottom:10px;background:var(--white)}
+  .orders td{display:flex;justify-content:space-between;align-items:center;
+    gap:14px;border:0;padding:5px 0;text-align:right}
+  .orders td::before{content:attr(data-label);color:var(--muted);font-weight:500;
+    text-align:left;flex:none}
+  .orders td[data-label="Items"]{display:block;text-align:left;padding-top:8px}
+  .orders td[data-label="Items"]::before{display:block;margin-bottom:2px}
+}
 table{width:100%;border-collapse:collapse;font-size:.92rem;background:var(--white)}
 th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
 th{font-size:.78rem;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);

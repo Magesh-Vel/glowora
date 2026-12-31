@@ -1187,7 +1187,8 @@ pages.orders = async (id) => {
     view.innerHTML = `<div class="with-side with-side-mid">${accountSide("My Orders")}<section>
       <p class="crumb"><a href="#/orders">My Orders</a> / #GLW-${o.id}</p>
       <h1>Order #GLW-${o.id}</h1>
-      <p class="muted small">Placed ${fmtDate(o.created)} · ${esc(o.payment)} · ${o.items.length} item(s)</p>
+      <p class="muted small">Placed ${fmtDate(o.created)} · ${esc(o.payment)}
+        · ${plural(o.items.length, "item")}</p>
       ${timeline(o.status, o)}
       <div class="panel">
         ${o.items.map(i => `<div class="line">
@@ -1222,16 +1223,31 @@ pages.orders = async (id) => {
   const list = await api("/orders");
   view.innerHTML = `<div class="with-side with-side-mid">${accountSide("My Orders")}<section>
     <h1>Order History</h1>
+    <p class="muted small">${list.length ? plural(list.length, "order") : ""}</p>
     ${list.length ? `<div class="scroll panel flush">
-      <table><thead><tr><th>Order ID</th><th>Date</th><th>Total</th><th>Status</th><th></th></tr></thead>
+      <table class="orders"><thead><tr>
+        <th scope="col">Order</th><th scope="col">Date</th><th scope="col">Items</th>
+        <th scope="col">Total</th><th scope="col">Status</th>
+      </tr></thead>
       <tbody>${list.map(o => `<tr>
-        <td><a href="#/orders/${o.id}">#GLW-${o.id}</a></td>
-        <td>${fmtDate(o.created)}</td>
-        <td>${money(o.total)}</td>
-        <td>${statusPill(o.status)}</td>
-        <td><a class="small" href="#/orders/${o.id}">View</a></td></tr>`).join("")}</tbody></table></div>`
+        <td data-label="Order"><a href="#/orders/${o.id}">#GLW-${o.id}</a></td>
+        <td data-label="Date">${fmtDate(o.created)}</td>
+        <td data-label="Items">${esc(itemSummary(o))}</td>
+        <td data-label="Total">${money(o.total)}</td>
+        <td data-label="Status">${statusPill(o.status)}</td>
+        </tr>`).join("")}</tbody></table></div>`
       : `<p class="empty">No orders yet. <a href="#/shop">Start shopping</a>.</p>`}
   </section></div>`;
+};
+
+// What is in an order, in one line. The list used to show only a number, a
+// date and a total, so two orders a week apart were told apart by date alone.
+// The list already carries its items, so this costs no extra request.
+const itemSummary = o => {
+  const names = (o.items || []).map(i => i.name);
+  if (!names.length) return "";
+  return names.length === 1 ? names[0]
+    : `${names[0]} and ${plural(names.length - 1, "other")}`;
 };
 
 // Drawn inline rather than fetched: one less request, no icon dependency, and
