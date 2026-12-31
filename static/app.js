@@ -566,11 +566,16 @@ const shopUrl = (q, category) =>
 
 pages.shop = async (cat, query) => {
   const f = shopFilters;
-  if (cat !== undefined) f.category = decodeURIComponent(cat || "");
   // Only when the page is entered from a URL: a filter change re-renders
-  // without one, and must not lose the term.
+  // without one, and must not lose what is set.
   if (query) {
     f.q = query.get("q") || "";
+    // The category lives in the path, so an address with none means every
+    // product. It used to be left alone unless one was named, so pressing Shop
+    // in the nav after browsing Makeup went on filtering by Makeup -- heading,
+    // request and all -- while the address bar said #/shop. The term was
+    // already reset here in exactly that situation; the category was not.
+    f.category = cat ? decodeURIComponent(cat) : "";
     const box = $("#globalSearch");
     if (box) box.value = f.q;             // the header box is outside #view
   }
@@ -751,7 +756,20 @@ pages.shop = async (cat, query) => {
   const soon = later(() => load());
   const bind = (sel, key, ev = "change", run = () => load()) =>
     $(sel).addEventListener(ev, e => { f[key] = e.target.value; run(); });
-  bind("#fCat", "category"); bind("#fSort", "sort"); bind("#fAvail", "availability");
+  bind("#fSort", "sort"); bind("#fAvail", "availability");
+  // The category has a place in the address -- #/shop/Skincare, which every
+  // category tile already links to -- so the identical choice made here belongs
+  // there too. Without it the same filter was bookmarkable one way round and
+  // not the other, and a reload or Back dropped it.
+  //
+  // replaceState rather than assigning the hash: that fires hashchange, which
+  // redraws the page and would take focus off the select that was just used.
+  // The Help page keeps its own address honest the same way.
+  $("#fCat").addEventListener("change", e => {
+    f.category = e.target.value;
+    history.replaceState(null, "", shopUrl(f.q, f.category));
+    load();
+  });
   bind("#fMin", "min_price", "input", soon); bind("#fMax", "max_price", "input", soon);
   $("#more").addEventListener("click", () => load(true));
   $("#fClear").addEventListener("click", () => {
