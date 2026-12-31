@@ -77,6 +77,11 @@ function toast(msg) {
 }
 const stockClass = s => s === 0 ? "stock-out" : s < 10 ? "stock-low" : "stock-in";
 const stockText = s => s === 0 ? "Out of stock" : s < 10 ? `Only ${s} left` : "In stock";
+// How many of one product may be in the basket. 20 is the old flat ceiling;
+// stock is the real one, and the server enforces it at checkout. The cart knew
+// this and the product page did not, so a product with six in stock offered
+// twenty, took them, and only refused at the end with "Only 6 left of ...".
+const ceiling = p => Math.max(1, Math.min(20, p.stock));
 // admin view: is this product below its own alert level? (0 means the alert is off)
 const lowStock = p => p.stock === 0 || (p.low_stock_at > 0 && p.stock < p.low_stock_at);
 // seed.py builds each placeholder SVG from the first letter of the first two
@@ -98,9 +103,9 @@ function refreshBadges() {
   wb.hidden = !wishIds.size; wb.textContent = wishIds.size;
   $("#adminLink").hidden = !store.isAdmin;
 }
-function addToCart(id, n = 1) {
+function addToCart(id, n = 1, max = 20) {
   const c = store.cart;
-  c[id] = Math.max(0, Math.min(20, (c[id] || 0) + n));
+  c[id] = Math.max(0, Math.min(Math.min(max, 20), (c[id] || 0) + n));
   if (!c[id]) delete c[id];
   store.cart = c;
   refreshBadges();
@@ -213,7 +218,8 @@ function productCard(p) {
       <div class="price">${money(p.price)}</div>
       <div class="small ${stockClass(p.stock)}">${stockText(p.stock)}</div>
       <div class="acts">
-        <button class="btn-sm add" data-add="${p.id}" ${out ? "disabled" : ""}>
+        <button class="btn-sm add" data-add="${p.id}" data-max="${ceiling(p)}"
+          ${out ? "disabled" : ""}>
           ${out ? "Unavailable" : "Add to Cart"}</button>
         <button class="heart btn-sm" data-wish="${p.id}" aria-pressed="${wishIds.has(p.id)}"
           aria-label="Add ${esc(p.name)} to wishlist" title="Add to wishlist"
@@ -637,6 +643,7 @@ WIDE.addEventListener("change", e => {
 
 pages.product = async (id) => {
   const p = await api("/products/" + id);
+  const top = ceiling(p);
   // One photograph per product, so there is nothing to switch between. The
   // strip below stays in the markup for when a product has several, and simply
   // does not render while there is only one: four copies of one picture read as
@@ -669,9 +676,14 @@ pages.product = async (id) => {
         <div class="row my-18">
           <span class="qty">
             <button data-step="-1" aria-label="Decrease quantity">&minus;</button>
-            <input id="qty" type="number" value="1" min="1" max="20" aria-label="Quantity">
+            <input id="qty" type="number" value="1" min="1" max="${top}"
+                   inputmode="numeric" aria-label="Quantity"
+                   ${p.stock === 0 ? "disabled" : ""}>
             <button data-step="1" aria-label="Increase quantity">+</button>
           </span>
+          ${top < 20 && p.stock > 0
+            ? `<span class="small muted" id="qtyNote">${plural(top, "is the most", "are the most")} we can send</span>`
+            : ""}
         </div>
         <div class="row">
           <button id="addBtn" ${p.stock === 0 ? "disabled" : ""}>
@@ -685,19 +697,30 @@ pages.product = async (id) => {
       <h2>Customer Reviews</h2>
       ${reviewsBlock(p)}
     </section>
-    <h2 class="mt-36">Related Products</h2>
-    ${productGrid(p.related || [])}`;
+    ${(p.related || []).length ? `<h2 class="mt-36">Related Products</h2>
+    ${productGrid(p.related)}` : ""}`;
 
   const qty = $("#qty");
+  const hold = n => Math.max(1, Math.min(top, n));
   $$("[data-step]").forEach(b => b.addEventListener("click", () =>
-    qty.value = Math.max(1, Math.min(20, (+qty.value || 1) + +b.dataset.step))));
+    qty.value = hold((+qty.value || 1) + +b.dataset.step)));
+  // The arrows were clamped but the box itself was not, so a typed 99 stood
+  // there looking accepted until Add to Cart quietly reduced it.
+  qty.addEventListener("change", () => { qty.value = hold(+qty.value || 1); });
   $$("[data-img]").forEach(b => b.addEventListener("click", () => {
     $("#mainImg").innerHTML = `<img src="${esc(b.dataset.img)}" alt="${esc(p.name)}">`;
     $$("[data-img]").forEach(x => x.setAttribute("aria-current", String(x === b)));
   }));
   $("#addBtn")?.addEventListener("click", () => {
-    addToCart(p.id, Math.max(1, Math.min(20, +qty.value || 1)));
-    toast(`${p.name} added to cart`);
+    const want = hold(+qty.value || 1);
+    qty.value = want;
+    const had = store.cart[p.id] || 0;
+    if (had >= top) return toast(`Your basket already holds all ${top} we have`);
+    addToCart(p.id, want, top);
+    const got = (store.cart[p.id] || 0) - had;
+    toast(got < want
+      ? `Added ${got} — that is all we have`
+      : `${p.name} added to cart`);
   });
   $("#toReviews")?.addEventListener("click", () =>
     $("#reviewsBox").scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -771,9 +794,6 @@ pages.cart = async () => {
 
   const addresses = loggedIn() ? await api("/addresses").catch(() => []) : [];
   const inCart = p => store.cart[p.id] || 0;
-  // 20 is the old per-line ceiling; stock is the real one, and the server
-  // enforces it at checkout either way
-  const ceiling = p => Math.max(1, Math.min(20, p.stock));
   const lineRow = p => `<div class="line" data-line="${p.id}">
     ${thumb(p)}
     <div>
@@ -2104,7 +2124,14 @@ async function route() {
 /* ---------- global events ---------- */
 document.addEventListener("click", e => {
   const add = e.target.closest("[data-add]");
-  if (add) { addToCart(+add.dataset.add); toast("Added to cart"); return; }
+  if (add) {
+    const max = +add.dataset.max || 20;
+    const now = store.cart[+add.dataset.add] || 0;
+    if (now >= max) { toast(`That is all we have (${max})`); return; }
+    addToCart(+add.dataset.add, 1, max);
+    toast("Added to cart");
+    return;
+  }
   const wish = e.target.closest("[data-wish]");
   if (wish) { toggleWish(+wish.dataset.wish, wish); return; }
   if (e.target.closest("[data-logout]")) {
