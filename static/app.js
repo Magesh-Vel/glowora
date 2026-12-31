@@ -508,11 +508,27 @@ pages.offers = async () => {
   }));
 };
 
-pages.shop = async (cat) => {
+// The URL is where the search term lives now, so a reload, Back, or a pasted
+// link all land on the same results. shopFilters still holds it between
+// renders; the URL is what survives leaving the page.
+const shopUrl = (q, category) =>
+  "#/shop" + (category ? "/" + encodeURIComponent(category) : "") +
+  (q ? "?q=" + encodeURIComponent(q) : "");
+
+pages.shop = async (cat, query) => {
   const f = shopFilters;
   if (cat !== undefined) f.category = decodeURIComponent(cat || "");
+  // Only when the page is entered from a URL: a filter change re-renders
+  // without one, and must not lose the term.
+  if (query) {
+    f.q = query.get("q") || "";
+    const box = $("#globalSearch");
+    if (box) box.value = f.q;             // the header box is outside #view
+  }
   view.innerHTML = `
     <p class="crumb"><a href="#/">Home</a> / Shop${f.category ? " / " + esc(f.category) : ""}</p>
+    ${f.q ? `<div class="shop-head"><h1 class="m-0">Results for &ldquo;${esc(f.q)}&rdquo;</h1>
+      <button class="btn-ghost btn-sm" id="clearQ">Clear search</button></div>` : ""}
     <div class="shop">
       <aside class="filters panel">
         <h2>Filters</h2>
@@ -585,10 +601,14 @@ pages.shop = async (cat) => {
   // clear that too, or the address bar keeps naming a category the page is no
   // longer filtered by -- and a reload would bring it back.
   const atCategoryUrl = () => currentRoute() === "shop" && location.hash !== "#/shop";
+  // The term and the category both live in the URL, so dropping either has to
+  // rewrite it: otherwise the address bar still names a search the page is no
+  // longer filtered by, and a reload brings it straight back.
   const drop = key => {
     f[key] = "";
     if (key === "q") clearQueryBox();
-    if (key === "category" && atCategoryUrl()) location.hash = "#/shop";
+    const want = shopUrl(f.q, f.category);
+    if (location.hash !== want) location.hash = want;
     else pages.shop();            // redraws the crumb and heading along with the tags
   };
   const paintChips = () => {
@@ -649,6 +669,14 @@ pages.shop = async (cat) => {
       $("#count").textContent = total
         ? `Showing ${shown} of ${plural(total, "product")}`
         : "No products match these filters";
+      if (!total) { list.innerHTML = `<p class="empty">${f.q
+          ? `Nothing matched &ldquo;${esc(f.q)}&rdquo;.`
+          : "Nothing matched these filters."}
+        <br><button class="cta mt-18" id="showAll">View all products</button></p>`;
+        // optional: this runs inside load()'s try, so a miss here would be
+        // caught and painted as an error over the results it just wrote
+        $("#showAll")?.addEventListener("click", () => $("#fClear").click());
+      }
       more.hidden = shown >= total;
       more.textContent = `Load more (${total - shown} to go)`;
     } catch (e) {
@@ -675,9 +703,12 @@ pages.shop = async (cat) => {
   $("#fClear").addEventListener("click", () => {
     Object.assign(f, { q: "", category: "", sort: "", min_price: "", max_price: "", availability: "" });
     clearQueryBox();
-    if (atCategoryUrl()) location.hash = "#/shop";
+    if (location.hash !== "#/shop") location.hash = "#/shop";
     else pages.shop();
   });
+  // Clear search leaves every other filter where it is: it undoes the search,
+  // not the whole page.
+  $("#clearQ")?.addEventListener("click", () => drop("q"));
   await load();
 };
 const shopFilters = { q: "", category: "", sort: "", min_price: "", max_price: "", availability: "" };
@@ -2738,12 +2769,27 @@ function needLogin(what) {
 }
 
 /* ---------- router ---------- */
-const currentRoute = () => (location.hash.split("/")[1] || "");
+// "#/shop/Makeup?q=serum" -> name shop, arg Makeup, query {q: "serum"}.
+// The query used to be part of the name, so "#/shop?q=serum" asked for a page
+// called "shop?q=serum" and got Page not found.
+function readHash(hash = location.hash) {
+  const [path, qs] = hash.replace(/^#\/?/, "").split("?");
+  const parts = path.split("/");
+  return { name: parts[0] || "",
+           arg: parts[1] ? decodeURIComponent(parts[1]) : undefined,
+           query: new URLSearchParams(qs || "") };
+}
+const currentRoute = () => readHash().name;
+
+// Assigning a hash that is already there fires no hashchange, so the page had
+// to be redrawn by hand; doing both -- which the search did -- rendered twice.
+const go = next => {
+  if (location.hash === next) route();
+  else location.hash = next;
+};
 
 async function route() {
-  const parts = location.hash.replace(/^#\/?/, "").split("/");
-  const name = parts[0] || "";
-  const arg = parts[1] ? decodeURIComponent(parts[1]) : undefined;
+  const { name, arg, query } = readHash();
   const page = pages[name];
 
   $$("#nav a, .cart-link").forEach(a => a.classList.toggle("active",
@@ -2757,7 +2803,7 @@ async function route() {
       view.innerHTML = `<h1>Page not found</h1>
         <p class="empty">That page does not exist. <a href="#/">Go home</a>.</p>`;
     } else {
-      await page(arg);
+      await page(arg, query);
     }
   } catch (e) {
     view.innerHTML = `<h1>Something went wrong</h1><p class="err">${esc(e.message)}</p>
@@ -2789,12 +2835,21 @@ $("#burger").addEventListener("click", () => {
   const nav = $("#nav"), open = nav.classList.toggle("open");
   $("#burger").setAttribute("aria-expanded", String(open));
 });
+// The term goes into the URL, so a reload, Back, or a pasted link all land on
+// the same results. It used to live only in shopFilters, which no page could
+// recover after a refresh.
+//
+// go() rather than assigning and then calling route(): currentRoute() is read
+// after the assignment, so it always said "shop" and the page was rendered
+// once by hand and again by hashchange -- twice, from every page but #/shop.
 $("#searchForm").addEventListener("submit", e => {
   e.preventDefault();
-  shopFilters.q = $("#globalSearch").value;
-  shopFilters.category = "";
-  location.hash = "#/shop";
-  if (currentRoute() === "shop") route();
+  const term = $("#globalSearch").value.trim();
+  shopFilters.q = term;
+  shopFilters.category = "";          // a search looks across the whole shop
+  $("#nav").classList.remove("open"); // on a phone, get the menu out of the way
+  $("#burger").setAttribute("aria-expanded", "false");
+  go(shopUrl(term, ""));
 });
 
 // Spaces are not an answer. Trim every text box as the person leaves it, so
