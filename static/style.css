@@ -139,12 +139,14 @@ img.hero-img,img.cat-img{display:block;width:100%;height:auto;object-fit:cover;
 .stack{display:grid;gap:16px}
 
 /* ---------- product grid ---------- */
-.grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));margin:0}
+/* both tile rows are lists, so the markers and the list indent come off.
+   No margin here: .mt-20 and .mb-28 are lighter selectors and would lose. */
+ul.grid{list-style:none;padding-left:0}
 /* four across on a desktop, two on a phone, as asked -- not auto-fill, which
    would put three in the middle sizes and break the rhythm */
 .grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
-/* a list of four, so the markers and the list indent come off */
-.grid-cats{grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;padding-left:0}
+.grid-cats{grid-template-columns:repeat(4,minmax(0,1fr))}
 
 /* home: a compact tile. Categories: a larger card with a line and a count. */
 .cat-tile,.cat-card{display:flex;flex-direction:column;gap:10px;color:var(--ink);

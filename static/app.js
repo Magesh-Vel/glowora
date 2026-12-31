@@ -396,9 +396,22 @@ const fmtDate = s => s ? new Date(s).toLocaleDateString("en-IN",
 const pages = {};
 
 pages[""] = async () => {
-  const { items } = await api("/products?limit=8");
-  const offers = await api("/offers").catch(() => []);
-  const best = bestOffer(offers);
+  // Both go out before either is awaited, so they travel together rather than
+  // one behind the other. A product list that will not load becomes null here
+  // instead of throwing: it should cost the shelf below and not the landing
+  // page, which is what it did -- hero, banner and all four tiles were replaced
+  // by "Something went wrong", though not one of them needs a product.
+  // Array.isArray, not just a catch: a reply that arrives but is not the shape
+  // the page expects would otherwise throw below, after the hero is on screen,
+  // and route() would paint its error over the lot.
+  const wantItems = api("/products?limit=8")
+    .then(r => Array.isArray(r.items) ? r.items : null, () => null);
+  const wantOffers = api("/offers").then(r => Array.isArray(r) ? r : [], () => []);
+
+  // The hero needs nothing from the server, so it is written straight away.
+  // Behind those two awaits it could not even enter the document until both
+  // round trips had finished -- and with it the one image on the site marked
+  // fetchpriority="high", which is the thing the page is judged on.
   view.innerHTML = `
     <section class="hero">
       <div class="hero-copy">
@@ -411,18 +424,36 @@ pages[""] = async () => {
         alt="Cotton pads, cotton buds and open jars of cream arranged on a white surface"
         fetchpriority="high" decoding="async">
     </section>
+    <div id="belowHero"></div>`;
+
+  // Everything under the hero is written in one go, so the page fills downward
+  // into space that was empty. Dropping the banner in on its own would have
+  // shoved the category row and the shelf below it down the page a moment
+  // after they had settled.
+  const [items, offers] = await Promise.all([wantItems, wantOffers]);
+  const best = bestOffer(offers);
+  const shelf = items === null
+    // The shelf failed by itself, so it says so by itself. productGrid's words
+    // are "try a different search or filter", and this page has neither.
+    ? `<p class="empty">These could not be loaded just now.
+        <br><a class="cta mt-18" href="#/shop">Go to the shop</a></p>`
+    : items.length ? productGrid(items, "grid-4")
+    : `<p class="empty">Nothing in the shop just now.</p>`;
+  $("#belowHero").innerHTML = `
     ${best ? `<section class="offer-banner">
       <p class="m-0"><strong>${best.percent}% off</strong> ${offerCondition(best)} with code
         <span class="code">${esc(best.code)}</span></p>
       <a href="#/offers">See all offers &rarr;</a>
     </section>` : ""}
     <h2>Shop by Category</h2>
-    <div class="grid grid-4 mb-28">
-      ${CATS.map(c => `<a class="cat-tile" href="#/shop/${encodeURIComponent(c)}">
-        ${catImage(c)}<span class="cat-name">${esc(c)}</span></a>`).join("")}
-    </div>
+    <ul class="grid grid-4 mb-28">
+      ${CATS.map(c => `<li><a class="cat-tile" href="#/shop/${encodeURIComponent(c)}">
+        ${catImage(c)}<h3 class="cat-name">${esc(c)}</h3></a></li>`).join("")}
+    </ul>
     <h2>Featured Products</h2>
-    ${productGrid(items.slice(0, 8), "grid-4")}`;
+    ${shelf}
+    ${items && items.length
+      ? `<p class="mt-18"><a href="#/shop">See all products &rarr;</a></p>` : ""}`;
 };
 
 pages.categories = async () => {
