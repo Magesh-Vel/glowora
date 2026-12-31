@@ -251,7 +251,7 @@ const CAT_BLURB = {
 const CAT_IMAGE = {
   "Skincare": ["cat-skincare", "Plain white cleanser bottles beside folded towels"],
   "Makeup": ["cat-makeup", "An eyeshadow palette, powder compacts and brushes laid out"],
-  "Haircare": ["cat-haircare", "A hairdryer, paddle brush and hair oils on marble"],
+  "Haircare": ["cat-haircare", "Plain bottles of hair oil, shampoo and conditioner beside a smooth stone"],
   "Body Care": ["cat-bodycare", "Two plain white lotion tubes resting on a towel"],
 };
 // Every tile sits below the fold on both pages that use it, so all of them load

@@ -34,7 +34,7 @@ WebP. No other change was made to them.
 |------|----------|--------|---------|
 | `cat-skincare.webp` | Skincare | [Pexels photo 7691112](https://www.pexels.com/photo/close-up-shot-of-skincare-products-7691112/) | Pexels License |
 | `cat-makeup.webp` | Makeup | [Pexels photo 7290611](https://www.pexels.com/photo/flat-lay-photography-of-makeup-tools-on-white-surface-7290611/) | Pexels License |
-| `cat-haircare.webp` | Haircare | [Pexels photo 20246363](https://www.pexels.com/photo/hairbrush-hairdrier-and-other-hair-products-on-marble-table-20246363/) | Pexels License |
+| `cat-haircare.webp` | Haircare | [Pexels photo 7428095](https://www.pexels.com/photo/close-up-shot-of-hair-oil-product-7428095/) | Pexels License |
 | `cat-bodycare.webp` | Body Care | [Pexels photo 7691109](https://www.pexels.com/photo/close-up-shot-of-skincare-products-7691109/) | Pexels License |
 
 ## How these were chosen
