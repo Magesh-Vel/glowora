@@ -1797,22 +1797,101 @@ function bindStatus() {
   $$("[data-status]").forEach(bindStatusSelect);
 }
 
+const adminOrderFilter = { q: "", status: "" };
+
+const orderRow = o => `<tr>
+  <td data-label="Order"><a href="#/orders/${o.id}">#GLW-${o.id}</a></td>
+  <td data-label="Customer"><div>${esc(o.name || "—")}
+    <div class="small muted">${esc(o.phone || "no phone number")}</div></div></td>
+  <td data-label="Date">${fmtDate(o.created)}</td>
+  <td data-label="Items">${o.items.length}</td>
+  <td data-label="Total">${money(o.total)}</td>
+  <td data-label="Status">${statusCell(o)}</td>
+</tr>`;
+
+// This page used to read the dashboard's list, which stops at the twenty most
+// recent, so an older order could not be reached at all and nothing said so.
+// It has its own endpoint now, filtered and paged like the shop.
 async function adminOrders() {
-  const d = await api("/admin/dashboard");
+  const f = adminOrderFilter;
   view.innerHTML = `<div class="with-side">${adminSide("Orders")}<section>
     <h1>Orders</h1>
-    ${d.orders.length ? `<div class="scroll panel flush"><table>
-      <thead><tr><th>Order</th><th>Customer</th><th>Date</th><th>Items</th><th>Total</th><th>Status</th></tr></thead>
-      <tbody>${d.orders.map(o => `<tr>
-        <td><a href="#/orders/${o.id}">#GLW-${o.id}</a></td>
-        <td>${esc(o.name || "—")}<div class="small muted">${esc(o.phone)}</div></td>
-        <td>${fmtDate(o.created)}</td>
-        <td>${o.items.length}</td>
-        <td>${money(o.total)}</td>
-        <td>${statusCell(o)}</td>
-      </tr>`).join("")}</tbody></table></div>` : `<p class="empty">No orders yet.</p>`}
+    <div class="row mb-14">
+      <input id="aoQ" class="mw-240" value="${esc(f.q)}"
+        placeholder="Name, phone or #GLW-1234"
+        aria-label="Search orders by customer name, phone number or order number">
+      <select id="aoStatus" class="mw-200" aria-label="Show only one status">
+        <option value="">All statuses</option>
+        ${[...STATUSES, CANCELLED].map(st =>
+          `<option ${st === f.status ? "selected" : ""}>${st}</option>`).join("")}</select>
+    </div>
+    <p class="small muted" id="aoCount" role="status" aria-live="polite"></p>
+    <div id="aoList"></div>
+    <p class="more-wrap"><button class="btn-ghost" id="aoMore" hidden>Load more</button></p>
   </section></div>`;
-  bindStatus();
+
+  let seq = 0, shown = 0;
+  const PAGE = 20;
+  const list = $("#aoList"), more = $("#aoMore"), count = $("#aoCount");
+
+  // Bind only the selects just added, so rows already on the page keep the one
+  // listener they have rather than collecting another on every Load more.
+  const addRows = (items, tbody) => {
+    const t = document.createElement("template");
+    t.innerHTML = items.map(orderRow).join("");
+    $$("[data-status]", t.content).forEach(bindStatusSelect);
+    tbody.append(t.content);
+  };
+
+  const load = async (append = false) => {
+    const mine = ++seq;
+    if (!append) shown = 0;
+    list.setAttribute("aria-busy", "true");
+    more.disabled = true;
+    const qs = new URLSearchParams({ limit: PAGE, offset: shown });
+    if (f.q) qs.set("q", f.q);
+    if (f.status) qs.set("status", f.status);
+    try {
+      const { items, total } = await api("/admin/orders?" + qs);
+      if (mine !== seq) return;        // a newer search has overtaken this one
+      shown += items.length;
+      const tbody = append && $("tbody", list);
+      if (tbody) addRows(items, tbody);
+      else {
+        list.innerHTML = items.length
+          ? `<div class="scroll panel flush"><table class="orders">
+              <thead><tr><th scope="col">Order</th><th scope="col">Customer</th>
+                <th scope="col">Date</th><th scope="col">Items</th>
+                <th scope="col">Total</th><th scope="col">Status</th></tr></thead>
+              <tbody></tbody></table></div>`
+          : `<p class="empty">${f.q || f.status
+              ? "No order matches that. Clear the search or pick another status."
+              : "No orders yet."}</p>`;
+        if (items.length) addRows(items, $("tbody", list));
+      }
+      count.textContent = total
+        ? `Showing ${shown} of ${plural(total, "order")}`
+        : "";
+      more.hidden = shown >= total;
+      more.textContent = `Load more (${total - shown} to go)`;
+    } catch (e) {
+      if (mine !== seq) return;
+      list.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+      count.textContent = "";
+      more.hidden = true;
+    } finally {
+      if (mine === seq) { list.removeAttribute("aria-busy"); more.disabled = false; }
+    }
+  };
+
+  let t;
+  $("#aoQ").addEventListener("input", e => {
+    f.q = e.target.value;
+    clearTimeout(t); t = setTimeout(() => load(), 300);
+  });
+  $("#aoStatus").addEventListener("change", e => { f.status = e.target.value; load(); });
+  more.addEventListener("click", () => load(true));
+  load();
 }
 
 async function adminCustomers() {

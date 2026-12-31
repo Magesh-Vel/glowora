@@ -1078,6 +1078,33 @@ def admin_products(q: str = "", category: str = "", _=Depends(admin), db=Depends
     return [row(p) for p in db.scalars(s.order_by(Product.id.desc()))]
 
 
+@app.get("/api/admin/orders")
+def admin_order_list(q: str = "", status: str = "", limit: int = 20, offset: int = 0,
+                     _=Depends(admin), db=Depends(get_db)):
+    """The whole order book, newest first, a page at a time.
+
+    The Orders page used to read the dashboard's list, which stops at the
+    twenty most recent, so an older order could not be reached at all.
+    Paged and filtered the same way /api/products is.
+    """
+    s = select(Order)
+    if q:
+        term = q.strip()
+        conds = [Order.name.ilike(f"%{term}%"), Order.phone.ilike(f"%{term}%")]
+        # the shop reads order numbers as #GLW-706, so let that be typed in
+        digits = term.lstrip("#").upper().removeprefix("GLW-")
+        if digits.isdigit():
+            conds.append(Order.id == int(digits))
+        s = s.where(or_(*conds))
+    if status:
+        if status not in STATUSES + [CANCELLED]:
+            raise HTTPException(400, f"There is no {status!r} status")
+        s = s.where(Order.status == status)
+    total = db.scalar(select(func.count()).select_from(s.subquery()))
+    s = s.order_by(Order.id.desc()).limit(max(1, min(limit, 100))).offset(max(0, offset))
+    return {"items": [order_out(o) for o in db.scalars(s)], "total": total}
+
+
 @app.patch("/api/admin/orders/{oid}")
 def set_status(oid: int, d: Status, _=Depends(admin), db=Depends(get_db)):
     o = db.get(Order, oid)
