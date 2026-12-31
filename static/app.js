@@ -1196,21 +1196,38 @@ pages.account = async () => {
   });
 };
 
+// An address could be added and deleted but never corrected, though
+// PUT /api/addresses/{aid} has always been there. A typo in a pincode meant
+// deleting the whole thing and typing all six fields again.
+const addrLines = a => esc([a.line, a.city, a.pincode].filter(Boolean).join(", "));
+
+const addrActions = a => `<span class="acts">
+  <button class="btn-link small" data-edit-addr="${a.id}"
+    aria-label="Edit the ${esc(a.label)} address">Edit</button>
+  <button class="btn-link small" data-del-addr="${a.id}"
+    aria-label="Delete the ${esc(a.label)} address">Delete</button></span>`;
+
+const addrConfirm = a => `<span class="acts">
+  <span class="small">Delete this address?</span>
+  <button class="btn-bad btn-sm" data-del-yes="${a.id}">Delete</button>
+  <button class="btn-link small" data-del-no="${a.id}">Keep it</button></span>`;
+
 pages.addresses = async () => {
   if (!loggedIn()) return needLogin("Addresses");
   const list = await api("/addresses");
+  const find = id => list.find(a => a.id === +id);
   view.innerHTML = `<div class="with-side with-side-mid">${accountSide("Addresses")}<section>
     <h1>Addresses</h1>
-    ${list.length ? `<div class="grid grid-240">
-      ${list.map(a => `<div class="card">
+    ${list.length ? `<div class="grid grid-240" id="addrList">
+      ${list.map(a => `<div class="card" data-addr="${a.id}">
         <span class="pill">${esc(a.label)}</span>
         <p class="addr-name"><strong>${esc(a.name)}</strong><br>
         <span class="small muted">${esc(a.phone)}</span></p>
-        <p class="small">${esc([a.line, a.city, a.pincode].filter(Boolean).join(", "))}</p>
-        <button class="btn-link small" data-del-addr="${a.id}">Delete</button>
+        <p class="small">${addrLines(a)}</p>
+        <div data-acts="${a.id}">${addrActions(a)}</div>
       </div>`).join("")}</div>` : `<p class="empty">No saved addresses yet.</p>`}
-    <div class="panel form-narrow mt-20">
-      <h2 class="h-sm">Add an address</h2>
+    <div class="panel form-narrow mt-20" id="addrPanel">
+      <h2 class="h-sm" id="addrTitle">Add an address</h2>
       <form id="addrForm">
         <div class="form-grid">
           <div><label for="aLabel">Label</label><input id="aLabel" name="label" value="Home" maxlength="30"></div>
@@ -1219,9 +1236,9 @@ pages.addresses = async () => {
         </div>
         <label for="aPhone">Phone</label>
         <input id="aPhone" name="phone" inputmode="numeric" pattern="[6-9][0-9]{9}"
-          maxlength="10" required autocomplete="tel"
+          maxlength="10" required autocomplete="tel" aria-describedby="aPhoneHint"
           title="10 digits, starting with 6, 7, 8 or 9">
-        <p class="small muted">10 digits, starting with 6, 7, 8 or 9.</p>
+        <p class="small muted" id="aPhoneHint">10 digits, starting with 6, 7, 8 or 9.</p>
         <label for="aLine">Address</label>
         <textarea id="aLine" name="line" minlength="5" maxlength="200" required
           autocomplete="street-address"></textarea>
@@ -1231,18 +1248,68 @@ pages.addresses = async () => {
           <div><label for="aPin">Pincode</label><input id="aPin" name="pincode" maxlength="10"
             inputmode="numeric" autocomplete="postal-code"></div>
         </div>
-        <button>Save address</button>
+        <div class="row mt-12">
+          <button id="addrSave">Save address</button>
+          <button type="button" class="btn-ghost" id="addrClear" hidden>Cancel</button>
+        </div>
       </form>
     </div>
   </section></div>`;
 
-  $$("[data-del-addr]").forEach(b => b.addEventListener("click", async () => {
-    try { await api("/addresses/" + b.dataset.delAddr, "DELETE"); toast("Address deleted"); route(); }
-    catch (e) { toast(e.message); }
-  }));
+  let editing = null;
+  const form = $("#addrForm");
+  const reset = () => {
+    editing = null;
+    form.reset();
+    form.elements.label.value = "Home";
+    $("#addrTitle").textContent = "Add an address";
+    $("#addrSave").textContent = "Save address";
+    $("#addrClear").hidden = true;
+  };
+
+  $("#addrClear").addEventListener("click", reset);
+
+  $("#addrList")?.addEventListener("click", e => {
+    const hit = e.target.closest("[data-edit-addr],[data-del-addr],[data-del-yes],[data-del-no]");
+    if (!hit) return;
+    const d = hit.dataset;
+    const a = find(d.editAddr || d.delAddr || d.delYes || d.delNo);
+    if (!a) return route();
+    const slot = $(`[data-acts="${a.id}"]`);
+
+    if (d.delAddr || d.delNo) {          // ask, or put the buttons back
+      if (slot) slot.innerHTML = d.delAddr ? addrConfirm(a) : addrActions(a);
+      return;
+    }
+    if (d.delYes) {
+      hit.disabled = true;
+      api("/addresses/" + a.id, "DELETE")
+        .then(() => { toast("Address deleted"); route(); })
+        .catch(err => { hit.disabled = false; toast(err.message); });
+      return;
+    }
+    // Edit: fill the one form rather than build a second one per card
+    editing = a.id;
+    for (const k of ["label", "name", "phone", "line", "city", "pincode"])
+      form.elements[k].value = a[k] || "";
+    $("#addrTitle").textContent = "Editing the " + a.label + " address";
+    $("#addrSave").textContent = "Save changes";
+    $("#addrClear").hidden = false;
+    $("#addrPanel").scrollIntoView({ behavior: "smooth", block: "center" });
+    form.elements.name.focus();
+  });
+
+  // Named one by one rather than Object.fromEntries, so the form and AddressIn
+  // stay the same shape whatever else the form grows.
   onSubmit("#addrForm", async fd => {
-    await api("/addresses", "POST", Object.fromEntries(fd));
-    toast("Address saved"); route();
+    const body = {
+      label: fd.get("label") || "Home", name: fd.get("name"),
+      phone: fd.get("phone"), line: fd.get("line"),
+      city: fd.get("city") || "", pincode: fd.get("pincode") || "",
+    };
+    await api("/addresses" + (editing ? "/" + editing : ""), editing ? "PUT" : "POST", body);
+    toast(editing ? "Address updated" : "Address saved");
+    route();
   });
 };
 
