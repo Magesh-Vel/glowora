@@ -1,4 +1,5 @@
 import os, hashlib, hmac, secrets, re
+import mimetypes
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -1142,5 +1143,15 @@ def cancel_order(oid: int, d: CancelIn, user=Depends(current_user), db=Depends(g
 def health():
     return {"status": "ok"}
 
+
+# StaticFiles asks mimetypes for the Content-Type, and mimetypes reads the
+# system's map: the Windows registry, or /etc/mime.types on Linux. Neither is
+# guaranteed to know .webp, and when it does not the file goes out as
+# application/octet-stream. Nothing looks wrong in development, because without
+# nosniff a browser sniffs the bytes and renders it anyway -- but deploy's nginx
+# sets nosniff on /uploads/, and a browser told not to sniff refuses to render
+# an image typed as a byte stream. Registering it here keeps the answer the same
+# on every machine instead of leaving it to whatever the host happens to list.
+mimetypes.add_type("image/webp", ".webp")
 
 app.mount("/", StaticFiles(directory=str(STATIC), html=True))

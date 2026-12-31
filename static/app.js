@@ -85,7 +85,8 @@ const lowStock = p => p.stock === 0 || (p.low_stock_at > 0 && p.stock < p.low_st
 const initials = name => (String(name || "").match(/\S+/g) || [])
   .slice(0, 2).map(w => w[0]).join("").toUpperCase() || "?";
 const thumb = p => p.image
-  ? `<div class="thumb"><img src="${esc(p.image)}" alt="${esc(p.name)}" loading="lazy"></div>`
+  ? `<div class="thumb"><img src="${esc(p.image)}" alt="${esc(p.name)}"
+      loading="lazy" decoding="async" width="900" height="900"></div>`
   : `<div class="thumb initials" role="img" aria-label="${esc(p.name)}"
       ><span aria-hidden="true">${esc(initials(p.name))}</span></div>`;
 
@@ -243,11 +244,28 @@ const CAT_BLURB = {
   "Haircare": "Oils and treatments for shine and scalp care.",
   "Body Care": "Lotions and butters for lasting softness.",
 };
-// A labelled stand-in until real photography arrives. aria-hidden because the
-// link's own text already names the category; a screen reader gains nothing
-// from hearing "Skincare image" as well.
-const catImage = c => `<span class="ph cat-img" aria-hidden="true"
-  ><span class="ph-label">${esc(c)}<br><span class="ph-sub">image to come</span></span></span>`;
+// One photograph per category, in static/uploads. Kept next to CATS so the two
+// cannot drift apart, and keyed by the category name the tiles already use.
+// The alt text describes the picture rather than repeating the category, which
+// the link's own text says a few pixels away.
+const CAT_IMAGE = {
+  "Skincare": ["cat-skincare", "Plain white cleanser bottles beside folded towels"],
+  "Makeup": ["cat-makeup", "An eyeshadow palette, powder compacts and brushes laid out"],
+  "Haircare": ["cat-haircare", "A hairdryer, paddle brush and hair oils on marble"],
+  "Body Care": ["cat-bodycare", "Two plain white lotion tubes resting on a towel"],
+};
+// Every tile sits below the fold on both pages that use it, so all of them load
+// lazily. A category with no picture falls back to the labelled stand-in rather
+// than to a broken image. aria-hidden on that one because the link's own text
+// already names the category.
+const catImage = c => {
+  const img = CAT_IMAGE[c];
+  return img
+    ? `<img class="cat-img" src="/img/${img[0]}.webp" alt="${esc(img[1])}"
+        loading="lazy" decoding="async" width="1100" height="733">`
+    : `<span class="ph cat-img" aria-hidden="true"
+        ><span class="ph-label">${esc(c)}<br><span class="ph-sub">image to come</span></span></span>`;
+};
 const countLine = n => n == null ? "" : `${n} product${n === 1 ? "" : "s"}`;
 
 function accountSide(active) {
@@ -359,8 +377,9 @@ pages[""] = async () => {
         <p>Skincare, make-up and body care picked for daily use — honest formulas, fair prices.</p>
         <p><a class="cta" href="#/shop">Shop Now</a></p>
       </div>
-      <div class="ph hero-img" aria-hidden="true"
-        ><span class="ph-label">Hero image<br><span class="ph-sub">4:3 — to be supplied</span></span></div>
+      <img class="hero-img" src="/img/hero.webp" width="1600" height="1200"
+        alt="Cotton pads, cotton buds and open jars of cream arranged on a white surface"
+        fetchpriority="high" decoding="async">
     </section>
     ${best ? `<section class="offer-banner">
       <p class="m-0"><strong>${best.percent}% off</strong> ${offerCondition(best)} with code
@@ -552,17 +571,22 @@ const shopFilters = { q: "", category: "", sort: "", min_price: "", max_price: "
 
 pages.product = async (id) => {
   const p = await api("/products/" + id);
-  const imgs = p.image ? [p.image, p.image, p.image, p.image] : [];
+  // One photograph per product, so there is nothing to switch between. The
+  // strip below stays in the markup for when a product has several, and simply
+  // does not render while there is only one: four copies of one picture read as
+  // four angles that are not there.
+  const imgs = p.image ? [p.image] : [];
   view.innerHTML = `
     <p class="crumb"><a href="#/">Home</a> /
       <a href="#/shop/${encodeURIComponent(p.category)}">${esc(p.category)}</a> / ${esc(p.name)}</p>
     <div class="detail">
       <div class="gallery">
         <div class="main" id="mainImg">${p.image
-          ? `<img src="${esc(p.image)}" alt="${esc(p.name)}">`
+          ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" width="900" height="900"
+              decoding="async">`
           : `<div class="initials initials-lg" role="img" aria-label="${esc(p.name)}"
             ><span aria-hidden="true">${esc(initials(p.name))}</span></div>`}</div>
-        ${imgs.length ? `<div class="strip">${imgs.map((src, i) =>
+        ${imgs.length > 1 ? `<div class="strip">${imgs.map((src, i) =>
           `<button data-img="${esc(src)}" aria-current="${i === 0}">
             <img src="${esc(src)}" alt="View ${i + 1} of ${esc(p.name)}"></button>`).join("")}</div>` : ""}
       </div>

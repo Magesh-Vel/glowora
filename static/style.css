@@ -106,6 +106,12 @@ input[readonly]{background:var(--blush);border-style:dashed;cursor:default}
 .hero-copy > :first-child{margin-top:0}
 .hero-copy > :last-child{margin-bottom:0}
 .hero-img{aspect-ratio:4/3}
+/* Both photographs sit in boxes whose ratio the layout fixes, so they cover
+   rather than letterbox. height:auto lets aspect-ratio set the height, and the
+   width/height attributes in the markup hold the space while the file loads,
+   so nothing below them jumps once it arrives. */
+img.hero-img,img.cat-img{display:block;width:100%;height:auto;object-fit:cover;
+  border-radius:var(--radius)}
 
 /* A marked stand-in for artwork that has not arrived. Dashed, labelled and
    deliberately plain, so it is never mistaken for the finished thing. */
