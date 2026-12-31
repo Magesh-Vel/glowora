@@ -198,6 +198,7 @@ class ProfileIn(BaseModel):
 class PasswordIn(BaseModel):
     current: str = Field(min_length=8, max_length=MAX_PASSWORD)
     new: str = Field(min_length=8, max_length=MAX_PASSWORD)
+    confirm: str = Field(min_length=8, max_length=MAX_PASSWORD)
 
 
 class ForgotIn(BaseModel):
@@ -607,6 +608,11 @@ def update_me(d: ProfileIn, user=Depends(current_user), db=Depends(get_db)):
 def change_password(d: PasswordIn, user=Depends(current_user), db=Depends(get_db)):
     if not hmac.compare_digest(user.password, hashed(d.current, user.password.split("$")[0])):
         raise HTTPException(400, "Current password is wrong")
+    # The browser checks this too, but it is a courtesy, not a guarantee: a
+    # plain POST can skip it. Compared directly rather than with compare_digest,
+    # which rejects non-ASCII and has no secret to protect here anyway.
+    if d.new != d.confirm:
+        raise HTTPException(400, "The new passwords do not match")
     user.password = hashed(d.new)
     user.token_version += 1          # signs out every other device
     db.commit()
