@@ -980,29 +980,38 @@ pages.orders = async (id) => {
   </section></div>`;
 };
 
-pages.login = async () => {
+pages.login = async (mode) => {
   if (loggedIn()) { location.hash = "#/account"; return; }
-  view.innerHTML = `<h1>Log in or register</h1>
+  // One form either way, but arriving at #/login/register leads with the
+  // register button and the name field, so someone sent here to make an
+  // account is not left picking the right button out of two.
+  const reg = mode === "register";
+  view.innerHTML = `<h1>${reg ? "Create an account" : "Log in or register"}</h1>
     <div class="panel form-narrow">
       <form id="authForm">
-        <label for="aN">Name <span class="muted small">(register only)</span></label>
+        <label for="aN">Name ${reg ? "" : `<span class="muted small">(register only)</span>`}</label>
         <input id="aN" name="name" maxlength="80" autocomplete="name">
         <label for="aE">Email</label>
         <input id="aE" name="email" type="email" required autocomplete="email">
         <label for="aP">Password</label>
-        <input id="aP" name="password" type="password" minlength="8" required autocomplete="current-password">
+        <input id="aP" name="password" type="password" minlength="8" required
+               autocomplete="${reg ? "new-password" : "current-password"}">
         <p class="small muted">At least 8 characters.</p>
         <div class="row">
-          <button name="action" value="login">Log in</button>
-          <button class="btn-ghost" name="action" value="register">Register</button>
+          ${reg
+            ? `<button name="action" value="register">Create account</button>
+               <button class="btn-ghost" name="action" value="login">I already have one</button>`
+            : `<button name="action" value="login">Log in</button>
+               <button class="btn-ghost" name="action" value="register">Register</button>`}
         </div>
         <p class="small mt-12"><a href="#/forgot">Forgot your password?</a></p>
       </form>
     </div>`;
+  $(reg ? "#aN" : "#aE").focus();
   $("#authForm").addEventListener("submit", async e => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const action = e.submitter?.value || "login";
+    const action = e.submitter?.value || (reg ? "register" : "login");
     $$(".err", e.target).forEach(n => n.remove());
     try {
       const body = { email: fd.get("email"), password: fd.get("password") };
@@ -1626,9 +1635,34 @@ function onSubmit(sel, fn) {
     } finally { if (btn) btn.disabled = false; }
   });
 }
+// What each guarded page actually holds, so the prompt can say what signing
+// in is for rather than only that it is required.
+const GATED = {
+  "Profile": "Your name, phone number and password are kept here.",
+  "My Orders": "Follow an order on its way, and look back at earlier ones.",
+  "Wishlist": "Saved products stay with your account, on whatever device you open it.",
+  "Addresses": "Save an address once and checkout becomes a shorter job.",
+  "Admin": "This area is for shop staff.",
+};
+
 function needLogin(what) {
-  view.innerHTML = `<h1>${esc(what)}</h1>
-    <p class="empty">Please <a href="#/login">log in</a> to see this page.</p>`;
+  // #/login takes both, but someone who has no account should be able to see
+  // that before they get there. Staff accounts are not self-serve, so the
+  // admin gate does not offer to make one.
+  const staff = what === "Admin";
+  view.innerHTML = `<section class="gate">
+    <div class="panel gate-card">
+      <h1 class="gate-title">${esc(what)}</h1>
+      <p class="muted m-0">${esc(GATED[what] || "Log in to see this page.")}</p>
+      <div class="gate-acts">
+        <a class="cta" href="#/login">Log in</a>
+        ${staff ? "" : `<a class="cta cta-ghost" href="#/login/register">Create an account</a>`}
+      </div>
+      ${staff ? "" : `<p class="small muted m-0">One account keeps your orders, your
+        wishlist and your saved addresses together.</p>`}
+      <p class="small muted m-0">Whatever is in your cart stays on this device either way.</p>
+    </div>
+  </section>`;
 }
 
 /* ---------- router ---------- */

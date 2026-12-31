@@ -324,6 +324,20 @@ tfoot td{border-top:2px solid var(--line)}
 .pill.bad{background:#fbe6e8;color:var(--bad)}
 
 .empty{text-align:center;padding:50px 20px;color:var(--muted)}
+
+/* ---------- sign-in prompt ----------
+   Stands in for a page that needs an account. It sits in the middle of the
+   space the page would have filled: the line it replaced was stranded at the
+   top of an otherwise empty screen, with no way on but a word in a sentence.
+   .cta-ghost follows .cta in the file deliberately -- the two carry the same
+   specificity, so order is what lets the outline version win. */
+.gate{display:grid;place-items:center;min-height:min(58vh,480px);padding:16px 0}
+.gate-card{max-width:460px;width:100%;padding:28px 24px;text-align:center;
+  display:flex;flex-direction:column;align-items:center;gap:14px}
+.gate-title{margin:0}
+.gate-acts{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:4px}
+.cta-ghost{background:var(--white);color:var(--plum)}
+.cta-ghost:hover{background:var(--blush);border-color:var(--plum);color:var(--plum)}
 .err{background:#fbe6e8;border:1px solid #f0c2c7;color:var(--bad);
   padding:10px 13px;border-radius:9px;margin:10px 0;font-size:.9rem}
 .note{background:var(--blush);border-radius:9px;padding:11px 13px;font-size:.88rem}
