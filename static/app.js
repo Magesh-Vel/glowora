@@ -1409,12 +1409,13 @@ pages.login = async (mode) => {
   const pwField = (id, auto, hint) => `
     <label for="${id}">Password</label>
     <div class="pw">
-      <input id="${id}" name="password" type="password" minlength="8" required
-             autocomplete="${auto}">
+      <input id="${id}" name="password" type="password" minlength="8" maxlength="128"
+             required autocomplete="${auto}"${hint ? ` aria-describedby="${id}Hint"` : ""}>
       <button type="button" class="pw-show" data-pw="${id}" aria-pressed="false"
               aria-label="Show password" title="Show password">${EYE}</button>
     </div>
-    ${hint ? `<p class="small muted m-0 mt-4">At least 8 characters.</p>` : ""}`;
+    ${hint ? `<p class="small muted m-0 mt-4" id="${id}Hint">8 to 128 characters.
+      A passphrase is fine.</p>` : ""}`;
 
   view.innerHTML = `<section class="auth">
     <div class="panel auth-card">
@@ -1441,7 +1442,8 @@ pages.login = async (mode) => {
       <form id="paneReg" class="auth-form" role="tabpanel" aria-labelledby="tabReg"
             ${startOn === "reg" ? "" : "hidden"}>
         <label for="rN">Name</label>
-        <input id="rN" name="name" maxlength="80" required autocomplete="name">
+        <input id="rN" name="name" maxlength="80" required autocomplete="name"
+               pattern=".*\\S.*" title="Please enter your name">
         <label for="rE">Email</label>
         <input id="rE" name="email" type="email" required autocomplete="email">
         ${pwField("rP", "new-password", true)}
@@ -1502,7 +1504,10 @@ pages.login = async (mode) => {
     try {
       const fd = new FormData(form);
       const body = { email: fd.get("email"), password: fd.get("password") };
-      if (action === "register") body.name = (fd.get("name") || "").trim() || "Customer";
+      // The server trims this and refuses what is left if it is empty. It used
+      // to be handed "Customer" instead, so someone who typed only spaces got an
+      // account under that name rather than being asked for theirs.
+      if (action === "register") body.name = (fd.get("name") || "").trim();
       const r = await api("/" + action, "POST", body);
       store.token = r.token; store.isAdmin = r.is_admin; store.name = r.name || "";
       await loadWishIds();
@@ -1568,13 +1573,13 @@ pages.reset = async (resetToken) => {
     <div class="panel form-narrow">
       <form id="resetForm">
         <label for="rsPw">New password</label>
-        <input id="rsPw" name="password" type="password" minlength="8" required
-               autocomplete="new-password">
+        <input id="rsPw" name="password" type="password" minlength="8" maxlength="128"
+               required autocomplete="new-password" aria-describedby="rsHint">
         <label for="rsPw2">Repeat it</label>
-        <input id="rsPw2" name="confirm" type="password" minlength="8" required
-               autocomplete="new-password">
-        <p class="small muted">At least 8 characters. Saving this will sign you out
-          of every other device.</p>
+        <input id="rsPw2" name="confirm" type="password" minlength="8" maxlength="128"
+               required autocomplete="new-password">
+        <p class="small muted" id="rsHint">8 to 128 characters. Saving this will sign you
+          out of every other device.</p>
         <button>Save new password</button>
       </form>
     </div>`;
