@@ -1997,40 +1997,65 @@ async function adminCustomers() {
   load();
 }
 
+// The same two words the Products page uses for the same two states, so a
+// product does not read "6 left" here and "Low stock" there.
+const alertPill = p => p.stock === 0
+  ? `<span class="pill bad">Out of stock</span>`
+  : `<span class="pill warn">Low stock</span>`;
+
+// How bad it is, in words, rather than repeating the Stock column's figure.
+const alertSummary = d => {
+  const parts = [];
+  if (d.out_of_stock) parts.push(`${plural(d.out_of_stock, "product")} out of stock`);
+  if (d.low) parts.push(`${d.out_of_stock ? d.low : plural(d.low, "product")} running low`);
+  return `${parts.join(" \u00b7 ")}. Most urgent first.`;
+};
+
 async function adminAlerts() {
   const d = await api("/admin/alerts");
-  const urgency = p => p.stock === 0
-    ? `<span class="pill bad">Out of stock</span>`
-    : `<span class="pill warn">${p.stock} left</span>`;
   view.innerHTML = `<div class="with-side">${adminSide("Stock Alerts")}<section>
     <h1>Stock Alerts</h1>
     ${d.total
-      ? `<p class="muted small">${d.out_of_stock} out of stock · ${d.low} running low.
-           Most urgent first.</p>
-         <div class="scroll panel flush"><table>
-           <thead><tr><th>Product</th><th>Category</th><th>Stock</th>
-             <th>Alert below</th><th>Status</th><th></th></tr></thead>
+      ? `<p class="muted small" role="status">${alertSummary(d)}</p>
+         <div class="scroll panel flush"><table class="orders">
+           <thead><tr><th scope="col">Product</th><th scope="col">Category</th>
+             <th scope="col">Stock</th><th scope="col">Alert below</th>
+             <th scope="col">Status</th>
+             <th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
            <tbody>${d.items.map(p => `<tr>
-             <td><div class="row row-tight">
+             <td data-label="Product"><div class="row row-tight">
                <span class="thumb-cell">${thumb(p)}</span>
                <span>${esc(p.name)}</span></div></td>
-             <td class="small">${esc(p.category)}</td>
-             <td><strong>${p.stock}</strong></td>
-             <td class="small muted">${p.low_stock_at || "off"}</td>
-             <td>${urgency(p)}${p.alerted
-               ? ` <span class="small muted">· emailed</span>` : ""}</td>
-             <td><a class="small" href="#/admin/products">Restock &rarr;</a></td>
+             <td data-label="Category" class="small">${esc(p.category)}</td>
+             <td data-label="Stock"><strong>${p.stock}</strong></td>
+             <td data-label="Alert below" class="small muted">${p.low_stock_at || "off"}</td>
+             <td data-label="Status">${alertPill(p)}${p.alerted
+               ? ` <span class="small muted">\u00b7 alert emailed</span>` : ""}</td>
+             <td data-label="Actions"><button class="btn-link small"
+               data-restock="${esc(p.name)}"
+               aria-label="Restock ${esc(p.name)}">Restock &rarr;</button></td>
            </tr>`).join("")}</tbody></table></div>`
       : `<p class="empty">Every product is above its alert level. Nothing to restock.</p>`}
     <p class="small muted mt-16">
       Every admin is emailed the moment a product first drops to zero or below its
-      level — once per product, not on every order. Restocking it above the level
+      level \u2014 once per product, not on every order. Restocking it above the level
       arms the warning again.</p>
     <p class="small muted">
       Set each product's level with <strong>Alert me below</strong> on the
       <a href="#/admin/products">Products</a> page. A level of 0 switches the alert off,
       but anything at zero stock is always listed.</p>
   </section></div>`;
+
+  // Restock used to be a plain link to #/admin/products. That page keeps its
+  // search between visits and nothing reset it, so after any earlier search
+  // the product this row came from was not even on the list that opened.
+  $("tbody", view)?.addEventListener("click", e => {
+    const b = e.target.closest("[data-restock]");
+    if (!b) return;
+    adminProductFilter.q = b.dataset.restock;
+    adminProductFilter.category = "";
+    location.hash = "#/admin/products";
+  });
 }
 
 const adminReviewFilter = { q: "", rating: "" };
