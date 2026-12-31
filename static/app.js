@@ -1053,13 +1053,30 @@ const statusCell = o => {
     `<option ${st === o.status ? "selected" : ""}>${st}</option>`).join("")}</select>`;
 };
 
-function bindStatus() {
-  $$("[data-status]").forEach(sel => sel.addEventListener("change", async () => {
+// The PATCH reply carries the order back, so the cell is redrawn from it: the
+// dropdown then offers the step after the one just set, instead of being left on
+// a status it has already reached with nowhere further to go. Only the new cell
+// is bound, so every other row keeps the one listener it already had.
+function bindStatusSelect(sel) {
+  sel.addEventListener("change", async () => {
+    const id = sel.dataset.status, cell = sel.closest("td");
+    sel.disabled = true;
     try {
-      await api("/admin/orders/" + sel.dataset.status, "PATCH", { status: sel.value });
-      toast("Order #GLW-" + sel.dataset.status + " → " + sel.value);
-    } catch (e) { toast(e.message); route(); }
-  }));
+      const o = await api("/admin/orders/" + id, "PATCH", { status: sel.value });
+      toast("Order #GLW-" + id + " → " + o.status);
+      if (!cell) return route();
+      cell.innerHTML = statusCell(o);
+      $$("[data-status]", cell).forEach(bindStatusSelect);
+    } catch (e) {
+      sel.disabled = false;
+      toast(e.message);
+      route();                     // the row is stale now, so redraw from the server
+    }
+  });
+}
+
+function bindStatus() {
+  $$("[data-status]").forEach(bindStatusSelect);
 }
 
 async function adminOrders() {
