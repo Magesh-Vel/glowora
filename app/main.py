@@ -512,8 +512,13 @@ def login(d: Login, db=Depends(get_db)):
 
 RESET_MINUTES = 30
 MAX_PER_HOUR = 5                 # per account, so nobody can be mail-bombed
-SAME_ANSWER = {"ok": True, "message":
-               "If that email is registered, a reset link is on its way."}
+# One answer for every branch, so the reply cannot say who has an account.
+# minutes rides along because the page used to print its own copy of 30, which
+# would have gone stale the moment RESET_MINUTES changed; it is the same
+# constant for everyone, so it tells an attacker nothing.
+SAME_ANSWER = {"ok": True,
+               "message": "If that email is registered, a reset link is on its way.",
+               "minutes": RESET_MINUTES}
 
 
 def token_digest(raw):

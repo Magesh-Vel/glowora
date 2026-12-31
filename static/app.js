@@ -1541,14 +1541,19 @@ pages.forgot = async () => {
     </div>`;
   onSubmit("#forgotForm", async fd => {
     const r = await api("/forgot-password", "POST", { email: fd.get("email") });
-    // the same answer either way, so the page cannot be used to find out who has an account
-    view.innerHTML = `<h1>Check your email</h1>
+    // The same answer either way, so the page cannot be used to find out who
+    // has an account. The expiry comes back with it rather than being written
+    // here, where a change to RESET_MINUTES would have left it behind.
+    view.innerHTML = `<h1 tabindex="-1" id="fgDone">Check your email</h1>
       <div class="panel form-narrow">
         <p>${esc(r.message)}</p>
-        <p class="small muted">The link works once and expires in 30 minutes.
-          If it does not arrive, check your spam folder.</p>
+        <p class="small muted">The link works once and expires in
+          ${plural(r.minutes, "minute")}. If it does not arrive, check your spam folder.</p>
         <p class="small"><a href="#/login">Back to log in</a></p>
       </div>`;
+    // The form it replaced had the focus; without this it falls to the body and
+    // a screen reader is told nothing happened.
+    $("#fgDone").focus();
   });
 };
 
@@ -1560,7 +1565,7 @@ pages.reset = async (resetToken) => {
     return;
   }
   // check before asking for a new password, so a stale link fails fast
-  const { valid } = await api("/reset-password?token=" + encodeURIComponent(resetToken));
+  const { valid, minutes } = await api("/reset-password?token=" + encodeURIComponent(resetToken));
   if (!valid) {
     view.innerHTML = `<h1>Reset password</h1>
       <div class="panel form-narrow">
@@ -1580,6 +1585,8 @@ pages.reset = async (resetToken) => {
                required autocomplete="new-password">
         <p class="small muted" id="rsHint">8 to 128 characters. Saving this will sign you
           out of every other device.</p>
+        <p class="small muted">This link was good for ${plural(minutes, "minute")} and
+          stops working once the password is saved.</p>
         <button>Save new password</button>
       </form>
     </div>`;
@@ -2690,7 +2697,12 @@ function onSubmit(sel, fn) {
     try { await fn(new FormData(form), form); }
     catch (err) {
       const p = document.createElement("p");
-      p.className = "err"; p.textContent = err.message;
+      // role=alert, as the sign-in forms already do with their own handler: an
+      // error put at the top of a form the reader has scrolled past, or cannot
+      // see, is otherwise never announced. Every form built on this helper gets
+      // it, which is all of them but sign-in.
+      p.className = "err"; p.setAttribute("role", "alert");
+      p.textContent = err.message;
       form.prepend(p);
     } finally { if (btn) btn.disabled = false; }
   });
