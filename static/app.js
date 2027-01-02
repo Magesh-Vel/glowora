@@ -2712,9 +2712,9 @@ async function adminReports() {
   </section></div>`;
 
   // A bar's height is data, not design, so it cannot live in style.css. It is
-  // set here rather than written as a style="..." attribute, because the policy
-  // in deploy/nginx.conf refuses those: assigning through el.style is not an
-  // inline style as far as CSP is concerned, so the bars still draw.
+  // set here rather than written as a style="..." attribute, so that a CSP in
+  // front of the app can refuse those outright: assigning through el.style is
+  // not an inline style as far as CSP is concerned, so the bars still draw.
   $$("[data-height]").forEach(i => { i.style.height = i.dataset.height + "%"; });
 
   $("#rpDays").addEventListener("change", e => {

@@ -15,7 +15,7 @@ FastAPI + PostgreSQL + SQLAlchemy + Pydantic + JWT on the back.
    Open <http://localhost:8000>.
 
 That is the development setup, and `--reload` belongs to it. Putting this on a
-real server takes two more things — see [Deploying](#deploying).
+real server takes more than this — see [Production mode](#production-mode).
 
 Run both commands from this folder: the app serves `static/` by relative path.
 
@@ -173,60 +173,43 @@ Every product carries `rating` (a one-decimal average, or `null`) and `reviews` 
 - **Uploads** accept JPG/PNG/WEBP/GIF up to 2 MB, are renamed randomly and land in
   `static/uploads/`.
 
-## Deploying
+## Production mode
 
-The laptop setup above is not a deployment. Two things differ: `APP_ENV`, and
-what sits in front of the app.
+The laptop setup above is not a deployment. `APP_ENV` defaults to `development`.
+Set it to `production` and the app closes `/docs`, `/redoc` and
+`/openapi.json`, and **refuses to start** while any account looks like a
+development one (`@test.com`, `@example.com`, `admin@admin.com`). That last
+check is deliberate: a convenient admin left over from building is an open door
+once the site is public, and a check that stops the process is worth more than a
+line in a checklist.
 
-`APP_ENV` defaults to `development`. Set it to `production` and the app
-closes `/docs`, `/redoc` and `/openapi.json`, and **refuses to start** while any
-account looks like a development one (`@test.com`, `@example.com`,
-`admin@admin.com`). That last check is deliberate: a convenient admin left over
-from building is an open door once the site is public, and a check that stops
-the process is worth more than a line in a checklist.
+So, before switching it on: register on the site with your own address, then
+`python seed.py you@your-domain.com` to make it an admin, and delete the
+development accounts — production will not start until they are gone. Give it a
+fresh 32-character `SECRET_KEY` too, and point `APP_URL` at wherever the site is
+actually reachable, since every emailed link is built from it. A new
+`SECRET_KEY` signs everyone out, which is the right move if it was ever exposed.
 
-Files for this live in `deploy/`.
+Run it without `--reload` — that file watcher is for development — bound to
+`127.0.0.1` only, behind a proxy that terminates TLS and carries the security
+headers. The app sets none of those itself. Server and proxy configuration is
+not kept in this repository.
 
-1. **A real admin, before anything else.** Register on the site with your own
-   address, then `python seed.py you@your-domain.com` to make it an admin. Now
-   delete the development accounts: production will not start until they are
-   gone.
-2. **Install.** Put the project in `/srv/glowora`, create the venv, and
-   `pip install -r requirements.txt`. The versions there are pinned to what the
-   tests were run against; raise them on purpose, not by accident.
-3. **Environment.** Write `/srv/glowora/.env` with `APP_ENV=production`, a fresh
-   32-character `SECRET_KEY`, `DATABASE_URL`, `APP_URL` (used in emails), and the
-   SMTP settings. `chown root:glowora .env && chmod 640 .env` — the app only
-   needs to read it. A new `SECRET_KEY` signs everyone out, which is the right
-   move if it was ever exposed.
-4. **The app.** `deploy/glowora.service` runs `start-production.sh` under
-   systemd as an unprivileged user, with write access to nothing but
-   `static/uploads`. It binds `127.0.0.1:8000` only, so nothing reaches it except
-   through the proxy. No `--reload`: that file watcher is for development.
-5. **The proxy.** `deploy/nginx.conf` terminates TLS and carries every security
-   header — HSTS, CSP, `X-Frame-Options`, `X-Content-Type-Options`,
-   `Referrer-Policy`, `Permissions-Policy` — plus a per-IP rate limit on
-   `/api/login` and `/api/forgot-password`. Edit the two `server_name` lines and
-   the certificate paths, then `nginx -t` before reloading. Get the certificate
-   with certbot; the HTTP block keeps the renewal path open.
+**The pages carry no inline anything.** There is no inline `<script>` and no
+`style="..."` attribute anywhere — the helper classes at the foot of `style.css`
+exist for exactly that, so a `script-src` / `style-src` policy that omits
+`'unsafe-inline'` can be set in front of the app. Under such a policy an inline
+style you add will simply stop applying, and the browser console will say why;
+add a class instead. Where a value genuinely comes from data, such as the height
+of a bar in the sales chart, set it in script with `el.style.height = ...`,
+which CSP does not count as an inline style.
 
-**The policy allows no inline anything.** Neither `script-src` nor `style-src`
-carries `'unsafe-inline'`, which is only possible because the pages contain no
-inline `<script>` and no `style="..."` attribute — the helper classes at the
-foot of `style.css` exist for exactly that. If you add an inline style it will
-simply stop applying under the policy and the browser console will say why; add
-a class instead. Where a value genuinely comes from data, such as the height of
-a bar in the sales chart, set it in script with `el.style.height = ...`, which
-CSP does not count as an inline style.
-6. **Check it.** From another machine: `curl -I https://your-domain` should show
-   the headers, `https://your-domain/docs` should be 404, and plain `http://`
-   should redirect.
-
-**Signing in is limited in two places.** The app allows 8 failed attempts per
+**Failed sign-ins are limited in the app.** It allows 8 failed attempts per
 email per 15 minutes, counted in memory — so the true ceiling is that times the
 number of workers, which is the trade for a failed login never touching the
-database. nginx adds a per-IP limit, which is what catches one address spraying
-many accounts. Behind more than one machine, move the app-side count into Redis.
+database. That catches one account being guessed at, not one address spraying
+many accounts; a per-IP limit in the proxy is what does that. Behind more than
+one machine, move the app-side count into Redis.
 
 ## Backing up and restoring
 
@@ -259,8 +242,8 @@ pg_restore --data-only --table=wishlist -f wishlist.sql glowora-20261230-161044.
 ```
 
 To restore over a live database, stop the app first, or `pg_restore` will fight
-open connections: `systemctl stop glowora`, restore with `--clean --if-exists`,
-then start it again.
+open connections: stop it, restore with `--clean --if-exists`, then start it
+again.
 
 ## Database driver
 

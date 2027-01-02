@@ -595,9 +595,9 @@ tfoot td{border-top:2px solid var(--line)}
 
 /* ---------- small helpers ----------
    These replace the style="..." attributes the markup used to carry. With none
-   left, the Content-Security-Policy in deploy/nginx.conf can refuse inline
-   styles outright instead of allowing them. Every value here is the one the
-   markup had before, kept exactly, so nothing moves on screen. */
+   left, a Content-Security-Policy in front of the app can refuse inline styles
+   outright instead of allowing them. Every value here is the one the markup had
+   before, kept exactly, so nothing moves on screen. */
 
 /* a heading inside a panel, which should not shout */
 .h-sm{font-size:1rem}

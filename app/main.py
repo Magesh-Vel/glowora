@@ -1292,9 +1292,9 @@ def health():
 # system's map: the Windows registry, or /etc/mime.types on Linux. Neither is
 # guaranteed to know .webp, and when it does not the file goes out as
 # application/octet-stream. Nothing looks wrong in development, because without
-# nosniff a browser sniffs the bytes and renders it anyway -- but deploy's nginx
-# sets nosniff on /uploads/, and a browser told not to sniff refuses to render
-# an image typed as a byte stream. Registering it here keeps the answer the same
+# nosniff a browser sniffs the bytes and renders it anyway -- but a proxy in
+# front of the app will set nosniff, and a browser told not to sniff refuses to
+# render an image typed as a byte stream. Registering it here keeps the answer the same
 # on every machine instead of leaving it to whatever the host happens to list.
 mimetypes.add_type("image/webp", ".webp")
 
