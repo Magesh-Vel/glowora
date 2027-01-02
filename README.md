@@ -3,6 +3,10 @@
 A cosmetics store built to a 7-page wireframe: HTML/CSS/JavaScript on the front,
 FastAPI + PostgreSQL + SQLAlchemy + Pydantic + JWT on the back.
 
+Everything needed to run and work on it is in this file. Two further documents
+live in `docs/`: [the production-readiness audit](docs/TEST_REPORT.md) run on
+30 December 2026, and [where each photograph came from](docs/image-credits.md).
+
 ## Run it
 
 1. Create the database:
