@@ -179,7 +179,7 @@ Tables and schema evolution. Nothing else — no business logic lives here.
 - Defines **nine** SQLAlchemy models: `User` (`users`), `Product`
   (`products`), `Address` (`addresses`), `Wishlist` (`wishlist`), `Offer`
   (`offers`), `PasswordReset` (`password_resets`), `Review` (`reviews`),
-  `Order` (`orders`) and `Item` (`items`).
+  `Order` (`orders`) and `Item` (`order_items`).
 - Ends with `LATER_COLUMNS` and `migrate()`.
 
 **How migrations work here.** `Base.metadata.create_all()` only ever creates
