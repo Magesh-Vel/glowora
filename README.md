@@ -9,11 +9,17 @@ not two. `glowora-backend/app/main.py` finds the frontend from its own location
 rather than from the working directory, so the two folders have to stay
 siblings, but you can start the app from anywhere.
 
-Everything needed to run and work on it is in this file. Three further
-documents live in `docs/`: [a file-by-file walkthrough](docs/how-it-works.md)
-of what every file is and how the pieces fit together,
-[the production-readiness audit](docs/TEST_REPORT.md) run on 30 December 2026,
-and [where each photograph came from](docs/image-credits.md).
+Everything needed to run and work on it is in this file, in short form.
+`docs/` has more:
+
+- [Setting it up on another PC](docs/setup-on-a-new-pc.md) — the same steps
+  spelled out one command at a time, from a bare Windows machine, without
+  `run.ps1`.
+- [How it works, file by file](docs/how-it-works.md) — what every file is and
+  how the pieces fit together.
+- [The production-readiness audit](docs/TEST_REPORT.md) — run on
+  30 December 2026.
+- [Image credits](docs/image-credits.md) — where each photograph came from.
 
 ## Run it
 
