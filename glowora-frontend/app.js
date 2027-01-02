@@ -280,7 +280,7 @@ const CAT_BLURB = {
   "Haircare": "Oils and treatments for shine and scalp care.",
   "Body Care": "Lotions and butters for lasting softness.",
 };
-// One photograph per category, in static/uploads. Kept next to CATS so the two
+// One photograph per category, in glowora-frontend/img. Kept next to CATS so the two
 // cannot drift apart, and keyed by the category name the tiles already use.
 // The alt text describes the picture rather than repeating the category, which
 // the link's own text says a few pixels away.

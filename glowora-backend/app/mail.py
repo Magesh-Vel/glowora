@@ -139,7 +139,7 @@ def _money(n) -> str:
     The site says Rs. with the sign, but these go out as plain text to mail
     clients whose encoding we do not control, and a sign that arrives as a
     question mark beside a figure is worse than three plain letters. Anything
-    shown in the browser uses the sign; see money() in static/app.js.
+    shown in the browser uses the sign; see money() in glowora-frontend/app.js.
     """
     return f"INR {grouped(n)}"
 

@@ -3,6 +3,12 @@
 A cosmetics store built to a 7-page wireframe: HTML/CSS/JavaScript on the front,
 FastAPI + PostgreSQL + SQLAlchemy + Pydantic + JWT on the back.
 
+The browser half is in `glowora-frontend/`, the FastAPI half in
+`glowora-backend/`, and the backend serves the frontend: there is one process,
+not two. `glowora-backend/app/main.py` finds the frontend from its own location
+rather than from the working directory, so the two folders have to stay
+siblings, but you can start the app from anywhere.
+
 Everything needed to run and work on it is in this file. Two further documents
 live in `docs/`: [the production-readiness audit](docs/TEST_REPORT.md) run on
 30 December 2026, and [where each photograph came from](docs/image-credits.md).
@@ -11,20 +17,27 @@ live in `docs/`: [the production-readiness audit](docs/TEST_REPORT.md) run on
 
 1. Create the database:
    `psql -U postgres -c "CREATE DATABASE glowora"`
-2. `python -m venv venv`, activate it, then `pip install -r requirements.txt`
-3. Copy `.env.example` to `.env` and fill in both values.
+2. `python -m venv venv`, activate it, then
+   `pip install -r glowora-backend/requirements.txt`
+3. In `glowora-backend/`, copy `.env.example` to `.env` and fill in both values.
    Generate a key with `python -c "import secrets; print(secrets.token_hex(32))"`.
-4. `python seed.py` — adds sample products, offers and placeholder images.
-5. `.\run.ps1` on Windows, or `uvicorn app.main:app --reload`.
-   Open <http://localhost:8000>.
+4. `python glowora-backend/seed.py` — adds sample products, offers and
+   placeholder images.
+5. `.\run.ps1` on Windows, or `cd glowora-backend` and
+   `uvicorn app.main:app --reload`. Open <http://localhost:8000>.
 
 That is the development setup, and `--reload` belongs to it. Putting this on a
 real server takes more than this — see [Production mode](#production-mode).
 
-Run both commands from this folder: the app serves `static/` by relative path.
+`uvicorn` has to be started from inside `glowora-backend/`, because that is
+the folder that must be on `sys.path` for `app.main` to import — `glowora-backend`
+cannot be part of the module path itself, since a hyphen is not legal in a Python
+name. `.\run.ps1` changes directory for you.
 
-**Admin:** register on the site, then `python seed.py you@mail.com` and log in again.
-**Reset everything:** `python seed.py --reset` drops and recreates every table.
+**Admin:** register on the site, then `python glowora-backend/seed.py you@mail.com`
+and log in again.
+**Reset everything:** `python glowora-backend/seed.py --reset` drops and recreates
+every table.
 
 ## Email
 
@@ -33,7 +46,7 @@ for one, a **low stock** warning to every admin when a product needs restocking,
 and a **cancellation** notice when an order is called off.
 
 Leave `SMTP_HOST` blank and no mail is sent: each one is printed to the terminal
-and written to `outbox/`, which is enough to develop against — open the file and
+and written to `glowora-backend/outbox/`, which is enough to develop against — open the file and
 click the link. Fill the `SMTP_*` values in `.env` to send for real; Gmail needs an
 **App Password**, not your normal one. Set `APP_URL` to wherever the site is
 reachable, since every link is built from it. Sending uses Python's built-in
@@ -158,9 +171,9 @@ Every product carries `rating` (a one-decimal average, or `null`) and `reviews` 
   cleared when the product is restocked above its level, which arms it again.
   The flag means "an alert was raised", not "it reached an inbox" — gating it on
   delivery would re-send on every later order whenever `SMTP_HOST` is blank. If
-  mail is down the copy still lands in `outbox/` and the product stays on the
+  mail is down the copy still lands in `glowora-backend/outbox/` and the product stays on the
   Stock Alerts page, so nothing is lost.
-- **New columns** are added by `migrate()` in `app/db.py`, which runs at start-up.
+- **New columns** are added by `migrate()` in `glowora-backend/app/db.py`, which runs at start-up.
   `create_all()` only ever makes missing tables, so a column added later needs an
   `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`. Each statement is safe to re-run.
 - **Password reset** emails a one-time link that expires in 30 minutes, capped at
@@ -175,7 +188,7 @@ Every product carries `rating` (a one-decimal average, or `null`) and `reviews` 
   looks hours fresher than it is. The rest of the tables still use plain `TIMESTAMP`,
   which only affects dates shown on screen.
 - **Uploads** accept JPG/PNG/WEBP/GIF up to 2 MB, are renamed randomly and land in
-  `static/uploads/`.
+  `glowora-frontend/uploads/`.
 
 ## Production mode
 
@@ -188,7 +201,7 @@ once the site is public, and a check that stops the process is worth more than a
 line in a checklist.
 
 So, before switching it on: register on the site with your own address, then
-`python seed.py you@your-domain.com` to make it an admin, and delete the
+`python glowora-backend/seed.py you@your-domain.com` to make it an admin, and delete the
 development accounts — production will not start until they are gone. Give it a
 fresh 32-character `SECRET_KEY` too, and point `APP_URL` at wherever the site is
 actually reachable, since every emailed link is built from it. A new
@@ -200,7 +213,8 @@ headers. The app sets none of those itself. Server and proxy configuration is
 not kept in this repository.
 
 **The pages carry no inline anything.** There is no inline `<script>` and no
-`style="..."` attribute anywhere — the helper classes at the foot of `style.css`
+`style="..."` attribute anywhere — the helper classes at the foot of
+`glowora-frontend/style.css`
 exist for exactly that, so a `script-src` / `style-src` policy that omits
 `'unsafe-inline'` can be set in front of the app. Under such a policy an inline
 style you add will simply stop applying, and the browser console will say why;

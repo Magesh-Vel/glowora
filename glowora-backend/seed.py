@@ -9,7 +9,7 @@ from pathlib import Path
 from sqlalchemy import select
 from app.db import Base, engine, Session, User, Product, Offer
 
-UPLOADS = Path(__file__).resolve().parent / "static" / "uploads"
+UPLOADS = Path(__file__).resolve().parents[1] / "glowora-frontend" / "uploads"
 
 # name, category, price, stock, description, (background, accent)
 PRODUCTS = [

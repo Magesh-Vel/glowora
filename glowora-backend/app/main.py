@@ -19,7 +19,7 @@ if len(SECRET) < 32:
     raise RuntimeError("SECRET_KEY must be at least 32 characters. "
                        'Generate one: python -c "import secrets; print(secrets.token_hex(32))"')
 
-STATIC = Path(__file__).resolve().parent.parent / "static"
+STATIC = Path(__file__).resolve().parents[2] / "glowora-frontend"
 UPLOADS = STATIC / "uploads"
 UPLOADS.mkdir(parents=True, exist_ok=True)
 

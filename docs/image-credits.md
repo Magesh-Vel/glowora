@@ -1,6 +1,6 @@
 # Image credits
 
-Every photograph in `static/img/` comes from [Pexels](https://www.pexels.com)
+Every photograph in `glowora-frontend/img/` comes from [Pexels](https://www.pexels.com)
 and is used under the [Pexels License](https://www.pexels.com/license/): free for
 commercial use, no attribution required, and modification allowed. Attribution is
 not obliged, so this file exists to record where each file came from rather than
@@ -46,13 +46,14 @@ before it was accepted rather than being taken on the strength of its caption.
 
 ## Where these live, and the .svg files they replaced
 
-These thirteen are the site's own photography, so they sit in `static/img/`,
-which is committed. `static/uploads/` is for whatever an admin uploads at
+These thirteen are the site's own photography, so they sit in
+`glowora-frontend/img/`,
+which is committed. `glowora-frontend/uploads/` is for whatever an admin uploads at
 runtime and is deliberately left out of version control; putting these there
 would have meant a fresh checkout or a new deploy coming up with every product
 image missing.
 
-`static/uploads/*.svg` are the original seeded initials tiles. No product page
+`glowora-frontend/uploads/*.svg` are the original seeded initials tiles. No product page
 shows them any more, but they are kept because an order line stores the image
 path that was current when the order was placed, and deleting them would leave
 those past orders with broken images.
