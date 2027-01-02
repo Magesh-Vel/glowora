@@ -8,7 +8,8 @@
 # This runs from glowora-backend, because that is the folder that has to be on
 # sys.path for "app.main" to import: "glowora-backend" cannot be part of the
 # module path itself, as a hyphen is not legal in a Python name. Where the
-# frontend lives is worked out from __file__ in app/main.py, not from the
+# frontend lives is worked out from __file__ in glowora-backend/app/main.py,
+# not from the
 # working directory, so only the import depends on this.
 $backend = Join-Path $PSScriptRoot "glowora-backend"
 Set-Location $backend

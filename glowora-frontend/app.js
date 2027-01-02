@@ -7,7 +7,8 @@ const view = $("#view");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = n => "₹" + Number(n || 0).toLocaleString("en-IN");
-// Mirrors FREE_DELIVERY_OVER / DELIVERY_FEE in app/main.py, which decide the
+// Mirrors FREE_DELIVERY_OVER / DELIVERY_FEE in glowora-backend/app/main.py,
+// which decide the
 // real charge. Kept here so no page hardcodes the figures in its copy.
 const FREE_DELIVERY_OVER = 999, DELIVERY_FEE = 49;
 // The server tests payable >= FREE_DELIVERY_OVER, so 999 exactly ships free.
